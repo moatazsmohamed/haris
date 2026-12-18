@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { Brand } from './Brand';
+import { BrandTile } from './Brand';
 import { IconGrid, IconPlus, IconShield } from './icons';
 
 const NAV = [
@@ -28,7 +28,8 @@ export function Shell({
         <div className="shell">
             <aside className="sidebar">
                 <Link href="/dashboard" className="sidebar-brand" style={{ textDecoration: 'none' }}>
-                    <Brand light />
+                    <BrandTile size={28} />
+                    <span>حارس</span>
                 </Link>
 
                 <nav aria-label="التنقل" style={{ display: 'grid', gap: 4 }}>
