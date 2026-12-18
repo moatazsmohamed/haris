@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { SESSION_COOKIE, readCookie, sha256 } from './auth';
-import { findSessionUser, touchSession } from './store';
+import { getRepo } from './repo-provider';
 
 /** أدوات مشتركة لكل مسارات /api/v1: شكل واحد للأخطاء، وقارئ جلسة واحد. */
 
@@ -47,8 +47,8 @@ export type AuthUser = { id: string; email: string; emailVerified: boolean };
 export async function currentUser(request: Request): Promise<AuthUser | null> {
     const token = readCookie(request.headers.get('cookie'), SESSION_COOKIE);
     if (!token) return null;
-    const user = findSessionUser(sha256(token));
+    const repo = await getRepo();
+    const user = await repo.findSessionUser(sha256(token));
     if (!user) return null;
-    touchSession(sha256(token));
     return { id: user.id, email: user.email, emailVerified: user.emailVerified };
 }

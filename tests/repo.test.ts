@@ -1,0 +1,125 @@
+import { test, before, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { PGlite } from '@electric-sql/pglite';
+import { clientFromPglite } from '../lib/db';
+import { createPostgresRepo, type Repo } from '../lib/repo';
+import type { ScanResult } from '../lib/scanner/types';
+
+/**
+ * نفس مستودع الإنتاج، بس على Postgres مدمج (PGlite).
+ * اللي بيعدّي هنا بيعدّي على Neon بنفس SQL.
+ */
+
+const schema = readFileSync(new URL('../db/schema.sql', import.meta.url), 'utf8');
+let db: PGlite;
+let repo: Repo;
+
+before(async () => {
+    db = new PGlite();
+    await db.waitReady;
+    await db.exec(schema);
+    repo = createPostgresRepo(clientFromPglite(db));
+});
+
+after(async () => {
+    await db?.close();
+});
+
+test('إنشاء مستخدم وقراءته بالإيميل والـid', async () => {
+    const user = await repo.createUser('pg@example.com', 'scrypt$1$2$3$abc$def');
+    assert.ok(user.id);
+    assert.equal(user.emailVerified, false);
+
+    const byEmail = await repo.findUserByEmail('pg@example.com');
+    assert.equal(byEmail?.id, user.id);
+    const byId = await repo.findUserById(user.id);
+    assert.equal(byId?.email, 'pg@example.com');
+});
+
+test('تحقق الإيميل بيتسجل مرة واحدة', async () => {
+    const user = await repo.createUser('verify@example.com', 'hash');
+    await repo.markEmailVerified(user.id);
+    const updated = await repo.findUserById(user.id);
+    assert.equal(updated?.emailVerified, true);
+});
+
+test('الجلسة بتشتغل وبتنتهي وبتموت بالحذف', async () => {
+    const user = await repo.createUser('session@example.com', 'hash');
+    await repo.createSession('hash-live', user.id, 60_000);
+    assert.equal((await repo.findSessionUser('hash-live'))?.id, user.id);
+    await repo.deleteSession('hash-live');
+    assert.equal(await repo.findSessionUser('hash-live'), undefined);
+
+    await repo.createSession('hash-expired', user.id, -1000);
+    assert.equal(await repo.findSessionUser('hash-expired'), undefined);
+});
+
+test('توكن الإيميل بيتستهلك مرة واحدة والتاني بيرفض', async () => {
+    const user = await repo.createUser('token@example.com', 'hash');
+    await repo.createEmailToken('tok-1', user.id, 'verify_email', 60_000);
+    const first = await repo.consumeEmailToken('tok-1', 'verify_email');
+    assert.equal(first?.userId, user.id);
+    assert.equal(await repo.consumeEmailToken('tok-1', 'verify_email'), null);
+    assert.equal(await repo.consumeEmailToken('missing', 'verify_email'), null);
+});
+
+test('الموقع بيتسجل، التكرار بيترفض بقيود القاعدة، والتوثيق بيغيّر الحالة', async () => {
+    const user = await repo.createUser('site@example.com', 'hash');
+    const site = await repo.createSite(user.id, 'mo3taz.me', 'token-hash');
+    assert.equal(site.status, 'pending_verification');
+    assert.equal(site.hostname, 'mo3taz.me');
+
+    await assert.rejects(() => repo.createSite(user.id, 'mo3taz.me', 'other'), /duplicate|unique/i);
+
+    await repo.markSiteVerified(site.id);
+    const verified = await repo.getSite(user.id, site.id);
+    assert.equal(verified?.status, 'verified');
+    assert.ok(verified?.verifiedAt);
+});
+
+test('موقع مستخدم تاني مش بيتقرأ', async () => {
+    const owner = await repo.createUser('owner-pg@example.com', 'hash');
+    const other = await repo.createUser('other-pg@example.com', 'hash');
+    const site = await repo.createSite(owner.id, 'owner.example', 'token');
+    assert.equal(await repo.getSite(other.id, site.id), undefined);
+    assert.equal((await repo.listSites(other.id)).length, 0);
+});
+
+test('نتيجة الفحص بتتخزن والدرجة بترجع مع الموقع', async () => {
+    const user = await repo.createUser('scan-pg@example.com', 'hash');
+    const site = await repo.createSite(user.id, 'scan.example', 'token');
+
+    const result: ScanResult = {
+        host: 'scan.example',
+        status: 'succeeded',
+        startedAt: new Date().toISOString(),
+        finishedAt: new Date().toISOString(),
+        durationMs: 1200,
+        requestCount: 2,
+        categories: [],
+        findings: [],
+        score: 88,
+        grade: 'B',
+        cappedBy: null,
+        provisional: false,
+    };
+    await repo.saveScan(site.id, result);
+
+    const stored = await repo.getSite(user.id, site.id);
+    assert.equal(stored?.score, 88);
+    assert.equal(stored?.grade, 'B');
+    assert.ok(stored?.lastScanAt);
+});
+
+test('حذف مستخدم بيشيل جلساته ومواقعه (on delete cascade)', async () => {
+    const user = await repo.createUser('cascade@example.com', 'hash');
+    await repo.createSession('cascade-token', user.id, 60_000);
+    await repo.createSite(user.id, 'cascade.example', 'token');
+    await db.query('delete from users where id = $1', [user.id]);
+
+    const sessions = await db.query<{ count: string }>('select count(*)::text as count from sessions where user_id = $1', [user.id]);
+    assert.equal(sessions.rows[0].count, '0');
+    const sites = await db.query<{ count: string }>('select count(*)::text as count from sites where hostname = $1', ['cascade.example']);
+    assert.equal(sites.rows[0].count, '0');
+});
