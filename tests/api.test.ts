@@ -6,8 +6,12 @@ import { POST as logout } from '../app/api/v1/auth/logout/route';
 import { GET as me } from '../app/api/v1/me/route';
 import { GET as listSites, POST as addSite } from '../app/api/v1/sites/route';
 import { resetAccounts } from '../lib/store';
+import { resetRateLimit } from '../lib/rate-limit';
 
-beforeEach(() => resetAccounts());
+beforeEach(() => {
+    resetAccounts();
+    resetRateLimit();
+});
 
 function jsonRequest(url: string, body: unknown, cookie?: string): Request {
     return new Request(url, {
@@ -79,17 +83,36 @@ test('إضافة موقع: محتاج جلسة، والنطاق المشترك �
 
     const added = await addSite(jsonRequest('http://x/api/v1/sites', { hostname: 'mo3taz.me' }, cookie));
     assert.equal(added.status, 201);
-    const body = (await added.json()) as { site: { hostname: string; status: string; verificationToken: string } };
+    const body = (await added.json()) as {
+        site: { hostname: string; status: string; verificationToken?: string };
+        verification: { token: string };
+    };
     assert.equal(body.site.hostname, 'mo3taz.me');
     assert.equal(body.site.status, 'pending_verification');
-    assert.ok(body.site.verificationToken.length >= 16);
+    assert.equal(body.site.verificationToken, undefined, 'التوكن أو الـhash ما يتسرّبش في الرد');
+    assert.match(body.verification.token, /^haris-verify=/);
 
     const duplicate = await addSite(jsonRequest('http://x/api/v1/sites', { hostname: 'mo3taz.me' }, cookie));
     assert.equal(duplicate.status, 409);
 
     const list = await listSites(new Request('http://x/api/v1/sites', { headers: { cookie } }));
-    const listed = (await list.json()) as { sites: unknown[] };
+    const listed = (await list.json()) as { sites: { verificationToken?: string }[] };
     assert.equal(listed.sites.length, 1);
+    assert.equal(listed.sites[0].verificationToken, undefined, 'قائمة المواقع ما تسرّبش التوكن');
+});
+
+test('طلب متغير من أصل تاني بيترفض (CSRF)', async () => {
+    const cookie = await signupAndLogin('csrf@example.com');
+    const response = await addSite(
+        new Request('http://x/api/v1/sites', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', cookie, origin: 'https://evil.example' },
+            body: JSON.stringify({ hostname: 'mo3taz.me' }),
+        }),
+    );
+    assert.equal(response.status, 403);
+    const body = (await response.json()) as { error: { code: string } };
+    assert.equal(body.error.code, 'CROSS_ORIGIN');
 });
 
 test('موقع مستخدم تاني مش بيتفحص', async () => {

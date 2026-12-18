@@ -123,3 +123,55 @@ test('حذف مستخدم بيشيل جلساته ومواقعه (on delete casc
     const sites = await db.query<{ count: string }>('select count(*)::text as count from sites where hostname = $1', ['cascade.example']);
     assert.equal(sites.rows[0].count, '0');
 });
+
+test('الفحص بيرجع من الداتايز بنفس شكل المحرك، ومعه التاريخ', async () => {
+    const user = await repo.createUser('roundtrip@example.com', 'hash');
+    const site = await repo.createSite(user.id, 'roundtrip.example', 'token');
+    const finishedAt = new Date().toISOString();
+
+    const result: ScanResult = {
+        host: 'roundtrip.example',
+        status: 'partial',
+        startedAt: finishedAt,
+        finishedAt,
+        durationMs: 900,
+        requestCount: 3,
+        categories: [
+            { category: 'tls', status: 'pass', awarded: 25, max: 25 },
+            { category: 'headers', status: 'warn', awarded: 18, max: 30 },
+        ],
+        findings: [
+            {
+                code: 'HDR_CSP_MISSING',
+                category: 'headers',
+                severity: 'high',
+                title: 'سياسة CSP غير موجودة',
+                detail: { present: false },
+                evidence: { header: 'content-security-policy' },
+            },
+        ],
+        score: 72,
+        grade: 'C',
+        cappedBy: null,
+        provisional: true,
+    };
+
+    await repo.saveScan(site.id, result);
+
+    const latest = await repo.getLatestScan(user.id, site.id);
+    assert.equal(latest?.host, 'roundtrip.example');
+    assert.equal(latest?.score, 72);
+    assert.equal(latest?.grade, 'C');
+    assert.equal(latest?.categories.length, 2);
+    assert.equal(latest?.findings[0]?.code, 'HDR_CSP_MISSING');
+    assert.equal(latest?.findings[0]?.detail.present, false);
+    assert.equal(latest?.provisional, true);
+
+    const history = await repo.listScanHistory(user.id, site.id);
+    assert.deepEqual(history.map((point) => point.score), [72]);
+
+    // موقع مستخدم تاني ما يشوفش الفحص
+    const other = await repo.createUser('other-scan@example.com', 'hash');
+    assert.equal(await repo.getLatestScan(other.id, site.id), undefined);
+    assert.deepEqual(await repo.listScanHistory(other.id, site.id), []);
+});

@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { SESSION_COOKIE, readCookie, sha256 } from './auth';
 import { getRepo } from './repo-provider';
+import { rateLimit } from './rate-limit';
 
-/** أدوات مشتركة لكل مسارات /api/v1: شكل واحد للأخطاء، وقارئ جلسة واحد. */
+/** أدوات مشتركة لكل مسارات /api/v1: شكل واحد للأخطاء، قارئ جلسة واحد، فحص أصل الطلب، وحدود معدل. */
 
 export type ApiError = { error: { code: string; message: string } };
 
@@ -17,8 +18,13 @@ const MESSAGES: Record<string, string> = {
     SHARED_PLATFORM: 'المنصات المشتركة مش مقبولة، ضيف نطاقك الخاص.',
     SITE_NOT_FOUND: 'الموقع مش موجود.',
     SITE_NOT_VERIFIED: 'الموقع لسه ما اتأكدش إنه بتاعك.',
-    VERIFICATION_FAILED: 'ملف التحقق مش موجود أو المحتوى غلط.',
+    SITE_ALREADY_VERIFIED: 'الموقع ده متحقق بالفعل.',
+    VERIFICATION_FAILED: 'التحقق فشل. اتأكد إن التوكن منشور على الموقع وجرب تاني.',
+    TOKEN_EXPIRED: 'التوكن انتهت صلاحيته. اطلب توكن جديد.',
+    INVALID_METHOD: 'طريقة التحقق مش معروفة.',
     SCAN_FAILED: 'الفحص ماقدرش يكمل.',
+    CROSS_ORIGIN: 'الطلب لازم ييجي من نفس الموقع.',
+    RATE_LIMITED: 'محاولات كتير في وقت قصير. استنى شوية وجرب تاني.',
     NOT_FOUND: 'المسار مش موجود.',
 };
 
@@ -40,6 +46,44 @@ export async function readJson<T>(request: Request): Promise<T | null> {
     } catch {
         return null;
     }
+}
+
+export function clientIp(request: Request): string {
+    const forwarded = request.headers.get('x-forwarded-for');
+    if (forwarded) return forwarded.split(',')[0].trim();
+    return request.headers.get('x-real-ip') ?? 'local';
+}
+
+/**
+ * منع CSRF: الطلبات اللي بتغيّر حاجة ولها كوكي لازم تيجي من نفس الأصل.
+ * SameSite=Lax على الكوكي بيغطي أغلب الحالات، وده طبقة تانية صريحة.
+ */
+export function sameOrigin(request: Request): boolean {
+    const origin = request.headers.get('origin');
+    const host = request.headers.get('host') ?? new URL(request.url).host;
+    if (origin) {
+        try {
+            return new URL(origin).host === host;
+        } catch {
+            return false;
+        }
+    }
+    const fetchSite = request.headers.get('sec-fetch-site');
+    if (fetchSite && fetchSite !== 'same-origin' && fetchSite !== 'none') return false;
+    return true;
+}
+
+export function requireSameOrigin(request: Request): NextResponse | null {
+    return sameOrigin(request) ? null : fail('CROSS_ORIGIN', 403);
+}
+
+/** بيرجع رد 429 جاهز لو الحد اتعدى، وغير كده null. */
+export function enforceRateLimit(key: string, limit: number, windowMs: number): NextResponse | null {
+    const result = rateLimit(key, limit, windowMs);
+    if (result.ok) return null;
+    const response = fail('RATE_LIMITED', 429);
+    response.headers.set('retry-after', String(Math.max(1, Math.ceil(result.retryAfterMs / 1000))));
+    return response;
 }
 
 export type AuthUser = { id: string; email: string; emailVerified: boolean };

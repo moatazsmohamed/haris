@@ -5,20 +5,43 @@ import { ScoreRing } from '@/components/ScoreRing';
 import { CategoryBars } from '@/components/CategoryBars';
 import { FindingsList } from '@/components/FindingsList';
 import { formatDate } from '@/lib/demo';
-import { getSite, getSiteError } from '@/lib/store';
+import { getRepo } from '@/lib/repo-provider';
+import { requireUser } from '@/lib/session';
 import { runScan } from '@/app/actions/scan';
 import { GRADE_LABELS } from '@/lib/scanner/score';
 import { RULES_BY_CODE } from '@/lib/scanner/rules';
 import { IconAlert, IconClock, IconRefresh, IconShield } from '@/components/icons';
 
-export default async function SitePage({ params }: { params: Promise<{ id: string }> }) {
+const SCAN_ERRORS: Record<string, string> = {
+    SITE_NOT_VERIFIED: 'الموقع لسه مش متحقق، ومفيش فحص قبل التحقق.',
+    RATE_LIMITED: 'محاولات فحص كتير في وقت قصير. استنى شوية وجرب تاني.',
+    DNS_NOT_RESOLVED: 'النطاق مش بيحل. اتأكد إنه شغال.',
+    PRIVATE_ADDRESS: 'النطاق بيشاور على عنوان داخلي، والفحص اترفض.',
+    TLS_UNREACHABLE: 'مقدرناش نتصل بالموقع على HTTPS.',
+    SCAN_FAILED: 'الفحص ماقدرش يكمل. جرب تاني بعد شوية.',
+};
+
+export default async function SitePage({
+    params,
+    searchParams,
+}: {
+    params: Promise<{ id: string }>;
+    searchParams: Promise<{ scanError?: string }>;
+}) {
+    const user = await requireUser();
     const { id } = await params;
-    const site = getSite(id);
+    const { scanError } = await searchParams;
+
+    const repo = await getRepo();
+    const site = await repo.getSite(user.id, id);
     if (!site) notFound();
-    const lastError = getSiteError(id);
+
+    const scan = await repo.getLatestScan(user.id, id);
+    const history = await repo.listScanHistory(user.id, id);
     const verified = site.status === 'verified';
-    const capRule = site.scan.cappedBy ? RULES_BY_CODE[site.scan.cappedBy] : undefined;
-    const scores = site.history.map((point) => point.score);
+    const capRule = scan?.cappedBy ? RULES_BY_CODE[scan.cappedBy] : undefined;
+
+    const scores = history.map((point) => point.score);
     const best = scores.length ? Math.max(...scores) : 0;
     const worst = scores.length ? Math.min(...scores) : 0;
     const delta = scores.length ? scores[scores.length - 1] - scores[0] : 0;
@@ -27,6 +50,7 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
         <Shell
             title={<span className="hostname">{site.hostname}</span>}
             subtitle={verified ? 'الملكية متأكدة · الفحص جاهز' : 'مستني إثبات الملكية'}
+            user={user}
             action={
                 verified ? (
                     <div className="row" style={{ gap: 8 }}>
@@ -37,12 +61,14 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                                 افحص الآن
                             </button>
                         </form>
-                        <Link href={`/scans/${site.id}`} className="btn btn-ghost">
-                            التقرير
-                        </Link>
+                        {site.lastScanAt ? (
+                            <Link href={`/scans/${site.id}`} className="btn btn-ghost">
+                                التقرير
+                            </Link>
+                        ) : null}
                     </div>
                 ) : (
-                    <Link href="/sites/new" className="btn btn-primary">
+                    <Link href={`/sites/new?site=${site.id}`} className="btn btn-primary">
                         أكمل التحقق
                     </Link>
                 )
@@ -53,58 +79,75 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                     <IconShield size={18} style={{ flex: 'none', marginTop: 3 }} />
                     <span>
                         الملكية لسه مش متأكدة، ومفيش فحص قبل التحقق. كمّل الخطوات من صفحة{' '}
-                        <Link href="/sites/new">إضافة موقع</Link>.
+                        <Link href={`/sites/new?site=${site.id}`}>إثبات الملكية</Link>.
                     </span>
                 </p>
             ) : null}
 
-            {lastError ? (
+            {scanError ? (
                 <p className="callout callout-warn" style={{ marginBottom: '1rem', display: 'flex', gap: 10 }}>
                     <IconAlert size={18} style={{ flex: 'none', marginTop: 3 }} />
                     <span>
-                        آخر محاولة فحص ما نجحتش: {lastError}. السبب الأغلب إن الموقع مش رادّ، أو إن التحقق من
-                        الملكية محتاج يتأكد تاني.
+                        آخر محاولة فحص ما نجحتش: {SCAN_ERRORS[scanError] ?? 'سبب غير معروف.'}{' '}
+                        <span className="num tiny muted">({scanError})</span>
                     </span>
                 </p>
             ) : null}
 
-            <div className="card" style={{ marginBottom: '1rem' }}>
-                <div className="row" style={{ gap: 20, alignItems: 'center' }}>
-                    <ScoreRing score={site.score} grade={site.grade} />
-                    <div className="stack" style={{ gap: 6, flex: 1, minWidth: 200 }}>
-                        <p style={{ fontWeight: 600 }}>
-                            {site.grade ? `${site.grade} · ${GRADE_LABELS[site.grade]}` : 'مفيش تقييم لسه'}
-                        </p>
-                        <p className="small muted row" style={{ gap: 6 }}>
-                            <IconClock size={14} /> آخر فحص: {formatDate(site.lastScanAt)}
-                        </p>
-                        <p className="small muted row" style={{ gap: 6 }}>
-                            <IconRefresh size={14} /> الفحص الجاي: {formatDate(site.nextScanAt)}
-                        </p>
-                        {capRule ? (
-                            <p className="small" style={{ color: 'var(--sev-high)' }}>
-                                الدرجة اتقصّت بسبب: {capRule.title}
+            {scan ? (
+                <div className="card" style={{ marginBottom: '1rem' }}>
+                    <div className="row" style={{ gap: 20, alignItems: 'center' }}>
+                        <ScoreRing score={scan.score} grade={scan.grade} />
+                        <div className="stack" style={{ gap: 6, flex: 1, minWidth: 200 }}>
+                            <p style={{ fontWeight: 600 }}>
+                                {scan.grade ? `${scan.grade} · ${GRADE_LABELS[scan.grade]}` : 'مفيش تقييم لسه'}
                             </p>
-                        ) : null}
+                            <p className="small muted row" style={{ gap: 6 }}>
+                                <IconClock size={14} /> آخر فحص: {formatDate(scan.finishedAt)}
+                            </p>
+                            {site.nextScanAt ? (
+                                <p className="small muted row" style={{ gap: 6 }}>
+                                    <IconRefresh size={14} /> الفحص الجاي: {formatDate(site.nextScanAt)}
+                                </p>
+                            ) : null}
+                            {capRule ? (
+                                <p className="small" style={{ color: 'var(--sev-high)' }}>
+                                    الدرجة اتقصّت بسبب: {capRule.title}
+                                </p>
+                            ) : null}
+                        </div>
                     </div>
                 </div>
-            </div>
+            ) : (
+                <div className="empty" style={{ marginBottom: '1rem' }}>
+                    <p style={{ fontWeight: 600, marginBottom: 4 }}>لسه مفيش فحص محفوظ</p>
+                    <p className="muted small">
+                        {verified
+                            ? 'دوس «افحص الآن» عشان نشغّل المحرك ونطلع التقرير.'
+                            : 'بعد إثبات الملكية، أول فحص بيتشغّل من هنا.'}
+                    </p>
+                </div>
+            )}
 
             <div className="grid grid-2">
                 <div className="card">
                     <h3 style={{ marginBottom: 14 }}>تفصيل الفئات</h3>
-                    <CategoryBars categories={site.scan.categories} />
+                    {scan ? (
+                        <CategoryBars categories={scan.categories} />
+                    ) : (
+                        <p className="small muted">مفيش فئات مقاسة لسه.</p>
+                    )}
                 </div>
 
                 <div className="card">
                     <div className="row-between" style={{ marginBottom: 10 }}>
                         <h3>تاريخ الدرجات</h3>
-                        <span className="badge badge-neutral">{site.history.length} فحوصات</span>
+                        <span className="badge badge-neutral">{history.length} فحوصات</span>
                     </div>
-                    {site.history.length ? (
+                    {history.length ? (
                         <>
                             <div className="spark" aria-label="تاريخ الدرجات">
-                                {site.history.map((point, index) => (
+                                {history.map((point) => (
                                     <div
                                         key={point.at}
                                         className="spark-col"
@@ -121,8 +164,8 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
                                 ))}
                             </div>
                             <div className="row-between tiny muted" style={{ marginTop: 8 }}>
-                                <span>{formatDate(site.history[0]?.at ?? '')}</span>
-                                <span>{formatDate(site.history[site.history.length - 1]?.at ?? '')}</span>
+                                <span>{formatDate(history[0]?.at ?? '')}</span>
+                                <span>{formatDate(history[history.length - 1]?.at ?? '')}</span>
                             </div>
                             <div
                                 style={{
@@ -170,9 +213,13 @@ export default async function SitePage({ params }: { params: Promise<{ id: strin
             <div className="card" style={{ marginTop: '1rem' }}>
                 <div className="row-between" style={{ marginBottom: 6 }}>
                     <h3>النتائج</h3>
-                    <span className="badge badge-neutral num">{site.scan.findings.length}</span>
+                    <span className="badge badge-neutral num">{scan?.findings.length ?? 0}</span>
                 </div>
-                <FindingsList findings={site.scan.findings} />
+                {scan ? (
+                    <FindingsList findings={scan.findings} />
+                ) : (
+                    <p className="small muted">النتائج بتظهر بعد أول فحص.</p>
+                )}
             </div>
         </Shell>
     );

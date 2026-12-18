@@ -1,9 +1,10 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BrandTile } from './Brand';
-import { IconGrid, IconPlus, IconShield } from './icons';
+import { IconGrid, IconLogout, IconPlus, IconShield } from './icons';
 
 const NAV = [
     { href: '/dashboard', label: 'لوحة التحكم', icon: IconGrid },
@@ -11,15 +12,39 @@ const NAV = [
     { href: '/scans/icpc-hub', label: 'تقرير تجريبي', icon: IconShield },
 ];
 
+function LogoutButton() {
+    const [busy, setBusy] = useState(false);
+    return (
+        <button
+            type="button"
+            className="sidebar-logout"
+            disabled={busy}
+            onClick={async () => {
+                setBusy(true);
+                try {
+                    await fetch('/api/v1/auth/logout', { method: 'POST' });
+                } finally {
+                    window.location.href = '/login';
+                }
+            }}
+        >
+            <IconLogout size={15} />
+            {busy ? 'بيخرج…' : 'خروج'}
+        </button>
+    );
+}
+
 export function Shell({
     title,
     subtitle,
     action,
+    user,
     children,
 }: {
     title: React.ReactNode;
     subtitle?: string;
     action?: React.ReactNode;
+    user?: { email: string };
     children: React.ReactNode;
 }) {
     const pathname = usePathname();
@@ -55,7 +80,15 @@ export function Shell({
                 </nav>
 
                 <div className="sidebar-foot">
-                    <p style={{ margin: 0 }}>نسخة تطوير · بيانات تجريبية</p>
+                    {user ? (
+                        <div className="sidebar-user">
+                            <span className="sidebar-user-email" title={user.email}>
+                                {user.email}
+                            </span>
+                            <LogoutButton />
+                        </div>
+                    ) : null}
+                    <p style={{ margin: 0 }}>نسخة تطوير</p>
                     <p style={{ margin: '4px 0 0' }}>مفيش فحص لموقع غير متحقق.</p>
                 </div>
             </aside>

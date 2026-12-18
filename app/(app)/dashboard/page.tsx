@@ -1,31 +1,30 @@
 import Link from 'next/link';
 import { Shell } from '@/components/Shell';
 import { ScoreRing } from '@/components/ScoreRing';
-import { formatDate, severityCounts } from '@/lib/demo';
-import { listSites } from '@/lib/store';
+import { formatDate } from '@/lib/demo';
+import { getRepo } from '@/lib/repo-provider';
+import { requireUser } from '@/lib/session';
 import { runScan } from '@/app/actions/scan';
-import { SEVERITY_LABELS } from '@/lib/scanner/types';
 import { IconAlert, IconCheckCircle, IconClock, IconPlus, IconShield } from '@/components/icons';
 
 export const metadata = { title: 'لوحة التحكم — حارس' };
 
-const SEVERITIES = ['critical', 'high', 'medium'] as const;
+export default async function DashboardPage() {
+    const user = await requireUser();
+    const repo = await getRepo();
+    const sites = await repo.listSites(user.id);
 
-export default function DashboardPage() {
-    const demoSites = listSites();
-    const verified = demoSites.filter((site) => site.status === 'verified');
+    const verified = sites.filter((site) => site.status === 'verified');
     const average = verified.length
         ? Math.round(verified.reduce((sum, site) => sum + (site.score ?? 0), 0) / verified.length)
         : 0;
-    const critical = demoSites.reduce(
-        (sum, site) => sum + (severityCounts(site.scan.findings).critical ?? 0),
-        0,
-    );
+    const totalFindings = sites.reduce((sum, site) => sum + (site.findingsCount ?? 0), 0);
 
     return (
         <Shell
             title="لوحة التحكم"
             subtitle="مواقعك وحالتها في نظرة واحدة"
+            user={user}
             action={
                 <Link href="/sites/new" className="btn btn-primary">
                     <IconPlus size={17} />
@@ -50,7 +49,7 @@ export default function DashboardPage() {
                     <div>
                         <p className="tiny muted">مواقع متحققة</p>
                         <p className="stat-value">
-                            {verified.length} <span className="small muted">من {demoSites.length}</span>
+                            {verified.length} <span className="small muted">من {sites.length}</span>
                         </p>
                     </div>
                 </div>
@@ -59,22 +58,31 @@ export default function DashboardPage() {
                         <IconAlert size={20} />
                     </span>
                     <div>
-                        <p className="tiny muted">ثغرات حرجة</p>
-                        <p
-                            className="stat-value"
-                            style={{ color: critical ? 'var(--sev-critical)' : 'var(--forest)' }}
-                        >
-                            {critical}
+                        <p className="tiny muted">نتائج مفتوحة</p>
+                        <p className="stat-value" style={{ color: totalFindings ? 'var(--sev-high)' : 'var(--forest)' }}>
+                            {totalFindings}
                         </p>
                     </div>
                 </div>
             </div>
 
-            <div className="grid grid-2">
-                {demoSites.map((site) => {
-                    const counts = severityCounts(site.scan.findings);
-                    const top = SEVERITIES.filter((severity) => (counts[severity] ?? 0) > 0);
-                    return (
+            {sites.length === 0 ? (
+                <div className="empty" style={{ padding: '3rem 1rem' }}>
+                    <span className="feature-icon" style={{ margin: '0 auto 12px' }}>
+                        <IconShield size={22} />
+                    </span>
+                    <p style={{ fontWeight: 600, marginBottom: 4 }}>لسه مفيش مواقع</p>
+                    <p className="muted small" style={{ marginBottom: 16 }}>
+                        ضيف أول موقع، أثبت ملكيته، وسيبنا نطلع لك تقرير مفهوم.
+                    </p>
+                    <Link href="/sites/new" className="btn btn-primary">
+                        <IconPlus size={17} />
+                        ضيف موقعك الأول
+                    </Link>
+                </div>
+            ) : (
+                <div className="grid grid-2">
+                    {sites.map((site) => (
                         <article key={site.id} className="card card-hover">
                             <div className="row-between" style={{ alignItems: 'center' }}>
                                 <h3 className="hostname" style={{ margin: 0 }}>
@@ -88,7 +96,7 @@ export default function DashboardPage() {
                             </div>
 
                             <div className="row" style={{ gap: 16, marginTop: 14, alignItems: 'center' }}>
-                                {site.status === 'verified' ? (
+                                {site.score !== null ? (
                                     <ScoreRing score={site.score} grade={site.grade} size={84} />
                                 ) : (
                                     <span className="badge badge-neutral">مفيش درجة</span>
@@ -99,21 +107,11 @@ export default function DashboardPage() {
                                         آخر فحص: {site.lastScanAt ? formatDate(site.lastScanAt) : 'لسه ما اتعملش'}
                                     </span>
                                     <span className="small muted">
-                                        {new Intl.NumberFormat('ar-EG').format(site.scan.findings.length)} نتائج
-                                        مفتوحة
+                                        {new Intl.NumberFormat('ar-EG').format(site.findingsCount ?? 0)} نتائج مفتوحة
                                     </span>
-                                    <span className="row" style={{ gap: 6 }}>
-                                        {top.length ? (
-                                            top.map((severity) => (
-                                                <span key={severity} className={`badge badge-${severity}`}>
-                                                    <span className="severity-dot" />
-                                                    {SEVERITY_LABELS[severity]} {counts[severity]}
-                                                </span>
-                                            ))
-                                        ) : (
-                                            <span className="badge badge-teal">مفيش نتائج</span>
-                                        )}
-                                    </span>
+                                    {site.nextScanAt ? (
+                                        <span className="tiny muted">الفحص الجاي: {formatDate(site.nextScanAt)}</span>
+                                    ) : null}
                                 </div>
                             </div>
 
@@ -126,57 +124,52 @@ export default function DashboardPage() {
                                                 افحص الآن
                                             </button>
                                         </form>
-                                        <Link
-                                            href={`/scans/${site.id}`}
-                                            className="btn btn-ghost"
-                                            style={{ flex: 1 }}
-                                        >
-                                            التقرير
-                                        </Link>
+                                        {site.lastScanAt ? (
+                                            <Link
+                                                href={`/scans/${site.id}`}
+                                                className="btn btn-ghost"
+                                                style={{ flex: 1 }}
+                                            >
+                                                التقرير
+                                            </Link>
+                                        ) : null}
                                     </>
                                 ) : (
-                                    <Link href="/sites/new" className="btn btn-primary" style={{ flex: 1 }}>
+                                    <Link
+                                        href={`/sites/new?site=${site.id}`}
+                                        className="btn btn-primary"
+                                        style={{ flex: 1 }}
+                                    >
                                         أكمل التحقق
                                     </Link>
                                 )}
                             </div>
                         </article>
-                    );
-                })}
+                    ))}
 
-                <Link
-                    href="/sites/new"
-                    className="card"
-                    style={{
-                        display: 'flex',
-                        flexDirection: 'column',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 8,
-                        borderStyle: 'dashed',
-                        boxShadow: 'none',
-                        minHeight: 190,
-                        color: 'var(--muted)',
-                    }}
-                >
-                    <span className="feature-icon">
-                        <IconPlus size={20} />
-                    </span>
-                    <span style={{ fontWeight: 600, color: 'var(--forest)' }}>ضيف موقع جديد</span>
-                    <span className="tiny muted">ابدأ بإثبات الملكية</span>
-                </Link>
-            </div>
-
-            <div className="callout" style={{ marginTop: '1.25rem', display: 'flex', gap: 10 }}>
-                <IconAlert size={18} style={{ flex: 'none', marginTop: 3 }} />
-                <div>
-                    <p style={{ fontWeight: 600 }}>دي بيانات تجريبية</p>
-                    <p className="small muted">
-                        الشاشات متوصلة بملف بيانات وهمي بنفس شكل نتيجة المحرك. لما قاعدة البيانات تدخل،
-                        الاستبدال بيبقى في مكان واحد.
-                    </p>
+                    <Link
+                        href="/sites/new"
+                        className="card"
+                        style={{
+                            display: 'flex',
+                            flexDirection: 'column',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            gap: 8,
+                            borderStyle: 'dashed',
+                            boxShadow: 'none',
+                            minHeight: 190,
+                            color: 'var(--muted)',
+                        }}
+                    >
+                        <span className="feature-icon">
+                            <IconPlus size={20} />
+                        </span>
+                        <span style={{ fontWeight: 600, color: 'var(--forest)' }}>ضيف موقع جديد</span>
+                        <span className="tiny muted">ابدأ بإثبات الملكية</span>
+                    </Link>
                 </div>
-            </div>
+            )}
         </Shell>
     );
 }

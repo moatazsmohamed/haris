@@ -9,7 +9,6 @@ import type { Grade, ScanResult } from './scanner/types';
 
 type Store = {
     sites: DemoSite[];
-    lastError: Record<string, string | undefined>;
 };
 
 const globalStore = globalThis as unknown as { __harisStore?: Store };
@@ -17,7 +16,6 @@ const globalStore = globalThis as unknown as { __harisStore?: Store };
 function seed(): Store {
     return {
         sites: JSON.parse(JSON.stringify(demoSites)) as DemoSite[],
-        lastError: {},
     };
 }
 
@@ -34,10 +32,6 @@ export function getSite(id: string): DemoSite | undefined {
     return getStore().sites.find((site) => site.id === id);
 }
 
-export function getSiteError(id: string): string | undefined {
-    return getStore().lastError[id];
-}
-
 export function saveScan(siteId: string, result: ScanResult): void {
     const store = getStore();
     const site = store.sites.find((item) => item.id === siteId);
@@ -50,11 +44,6 @@ export function saveScan(siteId: string, result: ScanResult): void {
     if (result.score !== null) {
         site.history = [...site.history, { score: result.score, at: result.finishedAt }].slice(-12);
     }
-    delete store.lastError[siteId];
-}
-
-export function saveScanError(siteId: string, message: string): void {
-    getStore().lastError[siteId] = message;
 }
 
 // ---------------------------------------------------------------------------
@@ -90,10 +79,16 @@ export interface ApiSite {
     userId: string;
     hostname: string;
     status: 'pending_verification' | 'verified';
+    /** sha256 للتوكن — التوكن نفسه مش بيتخزن. */
     verificationToken: string;
+    verifyExpiresAt?: string;
+    verificationMethod?: 'dns_txt' | 'html_file' | 'meta_tag' | null;
     createdAt: string;
     verifiedAt: string | null;
     lastScanAt: string | null;
+    nextScanAt?: string | null;
+    findingsCount?: number;
+    history?: { score: number; grade: Grade; at: string }[];
     score: number | null;
     grade: Grade | null;
     scan: ScanResult | null;
@@ -214,9 +209,11 @@ export function createApiSite(userId: string, hostname: string, verificationToke
         hostname,
         status: 'pending_verification',
         verificationToken,
+        verifyExpiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
         createdAt: new Date().toISOString(),
         verifiedAt: null,
         lastScanAt: null,
+        history: [],
         score: null,
         grade: null,
         scan: null,
@@ -233,9 +230,10 @@ export function findSiteByHostname(userId: string, hostname: string): ApiSite | 
     return accounts().sites.find((site) => site.userId === userId && site.hostname === hostname);
 }
 
-export function markSiteVerified(site: ApiSite): void {
+export function markSiteVerified(site: ApiSite, method?: ApiSite['verificationMethod']): void {
     site.status = 'verified';
     site.verifiedAt = new Date().toISOString();
+    if (method) site.verificationMethod = method;
 }
 
 export function saveApiScan(site: ApiSite, result: ScanResult): void {
@@ -243,6 +241,10 @@ export function saveApiScan(site: ApiSite, result: ScanResult): void {
     site.score = result.score;
     site.grade = result.grade;
     site.lastScanAt = result.finishedAt;
+    site.findingsCount = result.findings.length;
+    if (result.score !== null && result.grade) {
+        site.history = [...(site.history ?? []), { score: result.score, grade: result.grade, at: result.finishedAt }].slice(-12);
+    }
 }
 
 export function findAnySite(siteId: string): ApiSite | undefined {
