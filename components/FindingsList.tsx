@@ -1,14 +1,21 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useId, useMemo, useState } from 'react';
 import { RULES_BY_CODE } from '@/lib/scanner/rules';
-import { SEVERITY_LABELS, SEVERITY_ORDER, type Finding, type Severity } from '@/lib/scanner/types';
+import {
+    CATEGORY_LABELS,
+    SEVERITY_LABELS,
+    SEVERITY_ORDER,
+    type Finding,
+    type Severity,
+} from '@/lib/scanner/types';
 import { SeverityBadge } from './SeverityBadge';
-import { IconCopy } from './icons';
+import { IconCheckCircle, IconChevron, IconCopy } from './icons';
 
 function FindingRow({ finding }: { finding: Finding }) {
     const [open, setOpen] = useState(false);
     const [copied, setCopied] = useState(false);
+    const bodyId = useId();
     const rule = RULES_BY_CODE[finding.code];
 
     const copyEvidence = async () => {
@@ -28,43 +35,46 @@ function FindingRow({ finding }: { finding: Finding }) {
                 type="button"
                 className="finding-head"
                 aria-expanded={open}
+                aria-controls={bodyId}
                 onClick={() => setOpen((value) => !value)}
             >
-                <span style={{ flex: 1 }}>
+                <span style={{ flex: 1, minWidth: 0 }}>
                     <span className="finding-title">{finding.title}</span>
-                    <span className="row" style={{ gap: 8, marginTop: 4 }}>
+                    <span className="finding-meta">
                         <SeverityBadge severity={finding.severity} />
+                        <span className="badge badge-neutral">{CATEGORY_LABELS[finding.category]}</span>
                         <span className="finding-code">{finding.code}</span>
                     </span>
                 </span>
-                <span className="muted tiny" aria-hidden>
-                    {open ? 'إخفاء' : 'التفاصيل'}
-                </span>
+                <IconChevron size={18} className="finding-chevron" />
             </button>
 
-            {open ? (
-                <div className="finding-body">
-                    {rule ? (
-                        <>
-                            <h4>ليه مهمة</h4>
-                            <p>{rule.why}</p>
-                            <h4>خطوات الإصلاح</h4>
-                            <ol className="steps" style={{ marginTop: 8 }}>
-                                {rule.steps.map((step) => (
-                                    <li key={step}>{step}</li>
-                                ))}
-                            </ol>
-                        </>
-                    ) : null}
+            <div className="finding-body" id={bodyId} hidden={!open}>
+                {rule ? (
+                    <>
+                        <h4>ليه مهمة</h4>
+                        <p>{rule.why}</p>
+                        <h4>خطوات الإصلاح</h4>
+                        <ol className="steps" style={{ marginTop: 8 }}>
+                            {rule.steps.map((step) => (
+                                <li key={step}>{step}</li>
+                            ))}
+                        </ol>
+                    </>
+                ) : null}
 
-                    <h4>الدليل اللي اتقاس</h4>
-                    <pre className="evidence">{JSON.stringify(finding.detail ?? {}, null, 2)}</pre>
-                    <button type="button" className="btn btn-quiet" onClick={copyEvidence} style={{ marginTop: 8 }}>
-                        <IconCopy size={16} />
-                        {copied ? 'اتنسخ' : 'انسخ الدليل'}
-                    </button>
-                </div>
-            ) : null}
+                <h4>الدليل اللي اتقاس</h4>
+                <pre className="evidence">{JSON.stringify(finding.detail ?? {}, null, 2)}</pre>
+                <button
+                    type="button"
+                    className="btn btn-quiet btn-sm"
+                    onClick={copyEvidence}
+                    style={{ marginTop: 8 }}
+                >
+                    <IconCopy size={15} />
+                    {copied ? 'اتنسخ' : 'انسخ الدليل'}
+                </button>
+            </div>
         </div>
     );
 }
@@ -86,6 +96,9 @@ export function FindingsList({ findings }: { findings: Finding[] }) {
     if (findings.length === 0) {
         return (
             <div className="empty">
+                <span className="feature-icon" style={{ margin: '0 auto 10px' }}>
+                    <IconCheckCircle size={22} />
+                </span>
                 <p style={{ fontWeight: 600, marginBottom: 4 }}>مفيش نتائج في الفحص ده</p>
                 <p className="muted small">كل اللي اتقاس عدّى. ده مش ضمان أمان، ده نتيجة فحص سطحي في التاريخ ده.</p>
             </div>
@@ -94,24 +107,31 @@ export function FindingsList({ findings }: { findings: Finding[] }) {
 
     return (
         <div>
-            <div className="row" style={{ gap: 6, marginBottom: 8, flexWrap: 'wrap' }}>
+            <div className="row" style={{ gap: 6, marginBottom: 10 }} role="group" aria-label="فلتر الشدة">
                 <button
                     type="button"
-                    className={`badge ${filter === 'all' ? 'badge-forest' : 'badge-neutral'}`}
-                    style={{ border: 0, cursor: 'pointer' }}
+                    className="filter-chip"
+                    aria-pressed={filter === 'all'}
                     onClick={() => setFilter('all')}
                 >
-                    الكل ({findings.length})
+                    الكل
+                    <span className="count">{findings.length}</span>
                 </button>
                 {SEVERITY_ORDER.filter((severity) => (grouped.get(severity) ?? 0) > 0).map((severity) => (
                     <button
                         key={severity}
                         type="button"
-                        className={`badge ${filter === severity ? 'badge-forest' : `badge-${severity}`}`}
-                        style={{ border: 0, cursor: 'pointer' }}
+                        className="filter-chip"
+                        aria-pressed={filter === severity}
                         onClick={() => setFilter(severity)}
                     >
-                        {SEVERITY_LABELS[severity]} ({grouped.get(severity)})
+                        <span
+                            className="severity-dot"
+                            style={{ color: `var(--sev-${severity})` }}
+                            aria-hidden
+                        />
+                        {SEVERITY_LABELS[severity]}
+                        <span className="count">{grouped.get(severity)}</span>
                     </button>
                 ))}
             </div>

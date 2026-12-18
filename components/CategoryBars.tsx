@@ -2,8 +2,12 @@ import type { CategoryScore } from '@/lib/scanner/types';
 import { CATEGORY_LABELS } from '@/lib/scanner/types';
 
 export function CategoryBars({ categories }: { categories: CategoryScore[] }) {
+    if (categories.length === 0) {
+        return <p className="small muted">مفيش فئات مقاسة في الفحص ده.</p>;
+    }
+
     return (
-        <div className="stack">
+        <div className="stack" style={{ gap: '0.9rem' }}>
             {categories.map((category) => {
                 const percent = category.max === 0 ? 0 : Math.round((category.awarded / category.max) * 100);
                 const tone =
@@ -14,11 +18,20 @@ export function CategoryBars({ categories }: { categories: CategoryScore[] }) {
                             <span style={{ fontWeight: 600, fontSize: '0.9375rem' }}>
                                 {CATEGORY_LABELS[category.category]}
                             </span>
-                            <span className="num tiny muted">
-                                {category.status === 'error' ? 'فشل القياس' : `${category.awarded} / ${category.max}`}
+                            <span className="row" style={{ gap: 8 }}>
+                                <span className="num tiny muted">
+                                    {category.status === 'error' ? 'فشل القياس' : `${category.awarded} / ${category.max}`}
+                                </span>
+                                {category.status === 'error' ? (
+                                    <span className="badge badge-medium">خطأ</span>
+                                ) : (
+                                    <span className="num tiny" style={{ color: tone, fontWeight: 600 }}>
+                                        {percent}%
+                                    </span>
+                                )}
                             </span>
                         </div>
-                        <div className="bar">
+                        <div className="bar" aria-hidden>
                             <span
                                 style={{
                                     width: `${category.status === 'error' ? 0 : percent}%`,

@@ -26,13 +26,17 @@ export function Shell({
 
     return (
         <div className="shell">
+            <a href="#main" className="skip-link">
+                تخطَّ إلى المحتوى
+            </a>
             <aside className="sidebar">
                 <Link href="/dashboard" className="sidebar-brand" style={{ textDecoration: 'none' }}>
                     <BrandTile size={28} />
                     <span>حارس</span>
                 </Link>
 
-                <nav aria-label="التنقل" style={{ display: 'grid', gap: 4 }}>
+                <nav aria-label="التنقل">
+                    <p className="nav-group-label">المساحة</p>
                     {NAV.map((item) => {
                         const Icon = item.icon;
                         const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
@@ -56,13 +60,17 @@ export function Shell({
                 </div>
             </aside>
 
-            <div className="main">
+            <div className="main" id="main">
                 <div className="topbar">
-                    <div>
+                    <div style={{ minWidth: 0 }}>
                         <h1 className="page-title">{title}</h1>
-                        {subtitle ? <p className="muted small" style={{ marginTop: 2 }}>{subtitle}</p> : null}
+                        {subtitle ? (
+                            <p className="muted small" style={{ marginTop: 2 }}>
+                                {subtitle}
+                            </p>
+                        ) : null}
                     </div>
-                    {action}
+                    {action ? <div className="no-print">{action}</div> : null}
                 </div>
                 {children}
             </div>

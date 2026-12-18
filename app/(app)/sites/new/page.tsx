@@ -4,15 +4,24 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { Shell } from '@/components/Shell';
 import { checkHost, verifyTokenFor } from '@/lib/validate';
-import { IconAlert, IconCheck, IconCopy } from '@/components/icons';
+import {
+    IconAlert,
+    IconCheck,
+    IconCheckCircle,
+    IconChevron,
+    IconCopy,
+    IconFileText,
+    IconGlobe,
+    IconKey,
+} from '@/components/icons';
 
 type Method = 'dns_txt' | 'html_file' | 'meta_tag';
 type Stage = 'url' | 'verify' | 'checking' | 'done' | 'pending' | 'error';
 
-const METHODS: { id: Method; label: string }[] = [
-    { id: 'dns_txt', label: 'سجل TXT' },
-    { id: 'html_file', label: 'ملف HTML' },
-    { id: 'meta_tag', label: 'وسم meta' },
+const METHODS: { id: Method; label: string; icon: typeof IconGlobe }[] = [
+    { id: 'dns_txt', label: 'سجل TXT', icon: IconGlobe },
+    { id: 'html_file', label: 'ملف HTML', icon: IconFileText },
+    { id: 'meta_tag', label: 'وسم meta', icon: IconKey },
 ];
 
 function CopyField({ value }: { value: string }) {
@@ -22,7 +31,7 @@ function CopyField({ value }: { value: string }) {
             <pre className="code">{value}</pre>
             <button
                 type="button"
-                className="btn btn-quiet"
+                className="btn btn-quiet btn-sm"
                 style={{ alignSelf: 'flex-start' }}
                 onClick={async () => {
                     try {
@@ -34,9 +43,36 @@ function CopyField({ value }: { value: string }) {
                     }
                 }}
             >
-                <IconCopy size={16} />
+                {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
                 {copied ? 'اتنسخ' : 'انسخ'}
             </button>
+        </div>
+    );
+}
+
+function Stepper({ stage }: { stage: Stage }) {
+    const step = stage === 'url' ? 1 : stage === 'done' ? 3 : 2;
+    const items = ['اكتب الرابط', 'أثبت الملكية', 'ابدأ الفحص'];
+
+    return (
+        <div className="stepper" aria-label="خطوات إضافة الموقع">
+            {items.map((label, index) => {
+                const number = index + 1;
+                const state = number < step ? 'done' : number === step ? 'current' : 'upcoming';
+                return (
+                    <span key={label} style={{ display: 'contents' }}>
+                        <span className="stepper-item" data-state={state}>
+                            <span className="dot">
+                                {state === 'done' ? <IconCheck size={12} /> : number}
+                            </span>
+                            {label}
+                        </span>
+                        {index < items.length - 1 ? (
+                            <IconChevron size={14} className="stepper-sep" style={{ transform: 'rotate(90deg)' }} />
+                        ) : null}
+                    </span>
+                );
+            })}
         </div>
     );
 }
@@ -100,26 +136,10 @@ export default function AddSitePage() {
                 </Link>
             }
         >
-            <ol className="steps" style={{ marginBottom: '1.25rem' }}>
-                <li>
-                    <span style={{ fontWeight: stage === 'url' ? 600 : 400, color: stage === 'url' ? 'var(--forest)' : 'var(--muted)' }}>
-                        اكتب الرابط
-                    </span>
-                </li>
-                <li>
-                    <span style={{ fontWeight: stage === 'verify' ? 600 : 400, color: stage === 'verify' ? 'var(--forest)' : 'var(--muted)' }}>
-                        أثبت الملكية
-                    </span>
-                </li>
-                <li>
-                    <span style={{ fontWeight: stage === 'done' ? 600 : 400, color: stage === 'done' ? 'var(--forest)' : 'var(--muted)' }}>
-                        ابدأ الفحص
-                    </span>
-                </li>
-            </ol>
+            <Stepper stage={stage} />
 
             {stage === 'url' ? (
-                <form className="card" onSubmit={submitUrl}>
+                <form className="card" onSubmit={submitUrl} style={{ maxWidth: 640 }}>
                     <label className="field">
                         <span className="label">رابط الموقع</span>
                         <input
@@ -129,14 +149,20 @@ export default function AddSitePage() {
                             value={input}
                             onChange={(event) => setInput(event.target.value)}
                             aria-invalid={Boolean(error)}
-                            aria-describedby={error ? 'url-error' : undefined}
+                            aria-describedby={error ? 'url-error' : 'url-hint'}
                         />
-                        <span className="hint">بنشيل البروتوكول والمسار لوحدنا. بنقبل النطاق بس.</span>
+                        <span className="hint" id="url-hint">
+                            بنشيل البروتوكول والمسار لوحدنا. بنقبل النطاق بس.
+                        </span>
                     </label>
 
                     {error ? (
-                        <p id="url-error" className="callout callout-warn" style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-                            <IconAlert size={18} />
+                        <p
+                            id="url-error"
+                            className="callout callout-warn"
+                            style={{ marginTop: 12, display: 'flex', gap: 8 }}
+                        >
+                            <IconAlert size={18} style={{ flex: 'none', marginTop: 3 }} />
                             <span>{error}</span>
                         </p>
                     ) : null}
@@ -153,32 +179,38 @@ export default function AddSitePage() {
             {stage === 'verify' || stage === 'checking' ? (
                 <div className="stack">
                     <div className="card">
-                        <div className="row-between" style={{ marginBottom: 12 }}>
+                        <div className="row-between" style={{ marginBottom: 14 }}>
                             <div>
                                 <p className="tiny muted">الموقع</p>
-                                <p style={{ fontWeight: 600 }} dir="ltr">
+                                <p className="hostname" style={{ fontWeight: 600 }}>
                                     {host}
                                 </p>
                             </div>
                             <span className="badge badge-neutral">مستني التحقق</span>
                         </div>
 
-                        <div className="tabs" role="tablist" aria-label="طريقة الإثبات">
-                            {METHODS.map((item) => (
-                                <button
-                                    key={item.id}
-                                    type="button"
-                                    role="tab"
-                                    className="tab"
-                                    aria-selected={method === item.id}
-                                    onClick={() => setMethod(item.id)}
-                                >
-                                    {item.label}
-                                </button>
-                            ))}
+                        <p className="label" style={{ marginBottom: 6 }}>
+                            طريقة الإثبات
+                        </p>
+                        <div className="method-grid" role="group" aria-label="طريقة الإثبات">
+                            {METHODS.map((item) => {
+                                const Icon = item.icon;
+                                return (
+                                    <button
+                                        key={item.id}
+                                        type="button"
+                                        className="method-card"
+                                        aria-pressed={method === item.id}
+                                        onClick={() => setMethod(item.id)}
+                                    >
+                                        <Icon size={17} />
+                                        {item.label}
+                                    </button>
+                                );
+                            })}
                         </div>
 
-                        <div style={{ marginTop: 14 }}>
+                        <div style={{ marginTop: 16 }}>
                             <p className="small" style={{ fontWeight: 600 }}>
                                 {instructions[method].label}
                             </p>
@@ -195,9 +227,21 @@ export default function AddSitePage() {
                                 onClick={startVerification}
                                 disabled={stage === 'checking'}
                             >
-                                {stage === 'checking' ? 'بنتحقق…' : 'تحقق دلوقتي'}
+                                {stage === 'checking' ? (
+                                    <>
+                                        <span className="spin" aria-hidden />
+                                        بنتحقق…
+                                    </>
+                                ) : (
+                                    'تحقق دلوقتي'
+                                )}
                             </button>
-                            <button type="button" className="btn btn-quiet" onClick={() => setStage('url')}>
+                            <button
+                                type="button"
+                                className="btn btn-quiet"
+                                onClick={() => setStage('url')}
+                                disabled={stage === 'checking'}
+                            >
                                 غيّر الرابط
                             </button>
                         </div>
@@ -209,15 +253,15 @@ export default function AddSitePage() {
 
                     <div className="panel">
                         <p className="tiny" style={{ fontWeight: 600, marginBottom: 6 }}>
-                            عرض الحالات (للتجربة)
+                            محاكاة الحالات (للتجربة بس — مفيش تحقق حقيقي هنا لسه)
                         </p>
                         <div className="row" style={{ gap: 6 }}>
                             {(['success', 'pending', 'error'] as const).map((value) => (
                                 <button
                                     key={value}
                                     type="button"
-                                    className={`badge ${forced === value ? 'badge-forest' : 'badge-neutral'}`}
-                                    style={{ border: 0, cursor: 'pointer' }}
+                                    className={`filter-chip`}
+                                    aria-pressed={forced === value}
                                     onClick={() => setForced(value)}
                                 >
                                     {value === 'success' ? 'نجاح' : value === 'pending' ? 'لسه مش منتشر' : 'خطأ'}
@@ -229,9 +273,9 @@ export default function AddSitePage() {
             ) : null}
 
             {stage === 'done' ? (
-                <div className="card">
+                <div className="card fade-in">
                     <div className="row" style={{ gap: 10, color: 'var(--teal-ink)' }}>
-                        <IconCheck size={20} />
+                        <IconCheckCircle size={22} />
                         <h3 style={{ color: 'inherit' }}>الملكية اتأكدت</h3>
                     </div>
                     <p className="small muted" style={{ marginTop: 6 }}>
@@ -249,7 +293,7 @@ export default function AddSitePage() {
             ) : null}
 
             {stage === 'pending' ? (
-                <div className="card">
+                <div className="card fade-in">
                     <div className="row" style={{ gap: 10 }}>
                         <IconAlert size={20} />
                         <h3>لسه ما لقيناش التوكن</h3>
@@ -269,7 +313,7 @@ export default function AddSitePage() {
             ) : null}
 
             {stage === 'error' ? (
-                <div className="card">
+                <div className="card fade-in">
                     <div className="row" style={{ gap: 10, color: 'var(--sev-critical)' }}>
                         <IconAlert size={20} />
                         <h3 style={{ color: 'inherit' }}>التحقق اتوقف</h3>
