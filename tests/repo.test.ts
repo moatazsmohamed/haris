@@ -123,3 +123,104 @@ test('حذف مستخدم بيشيل جلساته ومواقعه (on delete casc
     const sites = await db.query<{ count: string }>('select count(*)::text as count from sites where hostname = $1', ['cascade.example']);
     assert.equal(sites.rows[0].count, '0');
 });
+
+test('الفحص بيرجع من الداتايز بنفس شكل المحرك، ومعه التاريخ', async () => {
+    const user = await repo.createUser('roundtrip@example.com', 'hash');
+    const site = await repo.createSite(user.id, 'roundtrip.example', 'token');
+    const finishedAt = new Date().toISOString();
+
+    const result: ScanResult = {
+        host: 'roundtrip.example',
+        status: 'partial',
+        startedAt: finishedAt,
+        finishedAt,
+        durationMs: 900,
+        requestCount: 3,
+        categories: [
+            { category: 'tls', status: 'pass', awarded: 25, max: 25 },
+            { category: 'headers', status: 'warn', awarded: 18, max: 30 },
+        ],
+        findings: [
+            {
+                code: 'HDR_CSP_MISSING',
+                category: 'headers',
+                severity: 'high',
+                title: 'سياسة CSP غير موجودة',
+                detail: { present: false },
+                evidence: { header: 'content-security-policy' },
+            },
+        ],
+        score: 72,
+        grade: 'C',
+        cappedBy: null,
+        provisional: true,
+    };
+
+    await repo.saveScan(site.id, result);
+
+    const latest = await repo.getLatestScan(user.id, site.id);
+    assert.equal(latest?.host, 'roundtrip.example');
+    assert.equal(latest?.score, 72);
+    assert.equal(latest?.grade, 'C');
+    assert.equal(latest?.categories.length, 2);
+    assert.equal(latest?.findings[0]?.code, 'HDR_CSP_MISSING');
+    assert.equal(latest?.findings[0]?.detail.present, false);
+    assert.equal(latest?.provisional, true);
+
+    const history = await repo.listScanHistory(user.id, site.id);
+    assert.deepEqual(history.map((point) => point.score), [72]);
+
+    // موقع مستخدم تاني ما يشوفش الفحص
+    const other = await repo.createUser('other-scan@example.com', 'hash');
+    assert.equal(await repo.getLatestScan(other.id, site.id), undefined);
+    assert.deepEqual(await repo.listScanHistory(other.id, site.id), []);
+});
+
+test('الباقة الافتراضية والحصص وترقية الاشتراك', async () => {
+    const user = await repo.createUser('plan@example.com', 'hash');
+    const plan = await repo.getPlanForUser(user.id);
+    assert.equal(plan.code, 'free');
+    assert.equal(plan.maxSites, 1);
+
+    assert.equal(await repo.getUsage(user.id, 'scan'), 0);
+    assert.equal(await repo.incrementUsage(user.id, 'scan'), 1);
+    assert.equal(await repo.incrementUsage(user.id, 'scan'), 2);
+
+    await repo.activateSubscription(user.id, 'monthly', 'paymob-ref', new Date(Date.now() + 86_400_000).toISOString());
+    const upgraded = await repo.getPlanForUser(user.id);
+    assert.equal(upgraded.code, 'monthly');
+    assert.equal(upgraded.maxSites, 5);
+});
+
+test('التنبيهات بتتسجل وترجع مع اسم الموقع', async () => {
+    const user = await repo.createUser('notify@example.com', 'hash');
+    const site = await repo.createSite(user.id, 'notify.example', 'token');
+    await repo.createNotification(user.id, site.id, 'score_drop', { from: 80, to: 70 });
+
+    const list = await repo.listNotifications(user.id);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].kind, 'score_drop');
+    assert.equal(list[0].hostname, 'notify.example');
+    assert.deepEqual(list[0].payload, { from: 80, to: 70 });
+});
+
+test('مفاتيح الـAPI: الإنشاء والقائمة والإلغاء والبحث بالـhash', async () => {
+    const user = await repo.createUser('apikey@example.com', 'hash');
+    const created = await repo.createApiKey(user.id, 'سكريبت المتابعة', 'abcd1234', 'hash-value', ['read']);
+    assert.ok(created.id);
+    assert.equal(created.prefix, 'abcd1234');
+    assert.equal('keyHash' in created, false, 'الـhash ما بيرجعش للواجهة');
+
+    const list = await repo.listApiKeys(user.id);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].name, 'سكريبت المتابعة');
+
+    const found = await repo.findApiKeyByHash('hash-value');
+    assert.equal(found?.userId, user.id);
+    assert.deepEqual(found?.scopes, ['read']);
+
+    await repo.touchApiKey(created.id);
+    await repo.revokeApiKey(user.id, created.id);
+    assert.equal(await repo.findApiKeyByHash('hash-value'), undefined);
+    assert.equal((await repo.listApiKeys(user.id)).length, 0);
+});

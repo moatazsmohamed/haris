@@ -1,18 +1,19 @@
-import Link from 'next/link';
 import { AuthForm } from '@/components/AuthForm';
-import { BrandLockup } from '@/components/Brand';
+import { AuthPageShell } from '@/components/AuthPageShell';
 
 export const metadata = { title: 'حساب جديد · حارس' };
 
 export default function SignupPage() {
     return (
-        <main style={{ minHeight: '100vh', padding: '32px 20px' }}>
-            <div style={{ maxWidth: 420, margin: '0 auto 28px' }}>
-                <Link href="/" style={{ textDecoration: 'none' }}>
-                    <BrandLockup size={32} />
-                </Link>
-            </div>
+        <AuthPageShell
+            quote="«اعرف موقعك آمن ولا لأ، بالعربي، وبخطوات تتنفذ.»"
+            points={[
+                'فحص من بره بس: مفيش اختراق، مفيش تخمين، ومفيش تخزين لمحتوى صفحاتك.',
+                'خمس فئات، ١٠٠ نقطة، وتقييم حرف واحد واضح.',
+                'إثبات ملكية إجباري قبل أي فحص.',
+            ]}
+        >
             <AuthForm mode="signup" />
-        </main>
+        </AuthPageShell>
     );
 }

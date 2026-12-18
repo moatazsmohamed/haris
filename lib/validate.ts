@@ -47,13 +47,3 @@ export function checkHost(input: string): HostCheck {
     }
     return { ok: true, host };
 }
-
-export function verifyTokenFor(host: string): string {
-    // توكن ثابت للعرض في النسخة دي. في النسخة الحقيقية: ٣٢ بايت عشوائي من السيرفر.
-    let hash = 0;
-    for (let index = 0; index < host.length; index += 1) {
-        hash = (hash * 31 + host.charCodeAt(index)) >>> 0;
-    }
-    const body = hash.toString(16).padStart(8, '0');
-    return `haris-verify=${body}${body.split('').reverse().join('')}`;
-}

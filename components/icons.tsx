@@ -123,3 +123,101 @@ export function IconCopy(props: IconProps) {
         </svg>
     );
 }
+
+export function IconChevron(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M6 9.5l6 6 6-6" />
+        </svg>
+    );
+}
+
+export function IconEye(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" />
+            <circle cx="12" cy="12" r="3" />
+        </svg>
+    );
+}
+
+export function IconEyeOff(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M4 4l16 16" />
+            <path d="M9.9 6.1A9.8 9.8 0 0112 5.5c6 0 9.5 6.5 9.5 6.5a17.6 17.6 0 01-3 3.9M6.3 7.5A17.4 17.4 0 002.5 12S6 18.5 12 18.5a9.7 9.7 0 004.2-.9" />
+            <path d="M9.9 9.9a3 3 0 004.2 4.2" />
+        </svg>
+    );
+}
+
+export function IconDownload(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M12 4v11M7.5 10.5L12 15l4.5-4.5" />
+            <path d="M5 19.5h14" />
+        </svg>
+    );
+}
+
+export function IconLogout(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M14 5.5H6.5a2 2 0 00-2 2v9a2 2 0 002 2H14" />
+            <path d="M17 8.5l3.5 3.5L17 15.5M20 12h-8" />
+        </svg>
+    );
+}
+
+export function IconUser(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <circle cx="12" cy="8" r="3.5" />
+            <path d="M5 20c.6-3.4 3.4-5.5 7-5.5s6.4 2.1 7 5.5" />
+        </svg>
+    );
+}
+
+export function IconMail(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+            <path d="M4.5 7l7.5 5.5L19.5 7" />
+        </svg>
+    );
+}
+
+export function IconCheckCircle(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <circle cx="12" cy="12" r="8.5" />
+            <path d="M8.3 12.3l2.5 2.5 4.9-5.2" />
+        </svg>
+    );
+}
+
+export function IconX(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M6 6l12 12M18 6L6 18" />
+        </svg>
+    );
+}
+
+export function IconRefresh(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M20 11a8 8 0 10-2.3 6.3" />
+            <path d="M20 5v6h-6" />
+        </svg>
+    );
+}
+
+export function IconFileText(props: IconProps) {
+    return (
+        <svg {...base(props)}>
+            <path d="M6 3.5h8l4 4v13H6z" />
+            <path d="M14 3.5v4h4M9 12h6M9 15.5h6" />
+        </svg>
+    );
+}

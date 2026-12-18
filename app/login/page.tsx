@@ -1,18 +1,19 @@
-import Link from 'next/link';
 import { AuthForm } from '@/components/AuthForm';
-import { BrandLockup } from '@/components/Brand';
+import { AuthPageShell } from '@/components/AuthPageShell';
 
 export const metadata = { title: 'دخول · حارس' };
 
 export default function LoginPage() {
     return (
-        <main style={{ minHeight: '100vh', padding: '32px 20px' }}>
-            <div style={{ maxWidth: 420, margin: '0 auto 28px' }}>
-                <Link href="/" style={{ textDecoration: 'none' }}>
-                    <BrandLockup size={32} />
-                </Link>
-            </div>
+        <AuthPageShell
+            quote="«حارس مش بيبيع الخوف من الاختراق؛ بيبيع الطمنان والوضوح والسيطرة.»"
+            points={[
+                'تقرير عربي مفهوم، مش مقالة إنجليزي بمئات السطور.',
+                'خطوات إصلاح عملية تتنفذ، والدليل اللي اتقاس جنب كل نقطة.',
+                'مفيش فحص لموقع قبل إثبات ملكية صاحبه.',
+            ]}
+        >
             <AuthForm mode="login" />
-        </main>
+        </AuthPageShell>
     );
 }

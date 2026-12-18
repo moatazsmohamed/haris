@@ -28,8 +28,13 @@ export function ScoreRing({
     const tone = grade ? TONE[grade] : 'var(--hairline-strong)';
 
     return (
-        <div className="ring" style={{ width: size, height: size, ['--tone' as string]: tone }}>
-            <svg width={size} height={size} role="img" aria-label={score === null ? 'مفيش درجة' : `الدرجة ${score} من 100`}>
+        <div
+            className="ring"
+            style={{ width: size, height: size, ['--tone' as string]: tone }}
+            role="img"
+            aria-label={score === null ? 'مفيش درجة' : `الدرجة ${score} من 100${grade ? `، التقييم ${grade}` : ''}`}
+        >
+            <svg width={size} height={size} aria-hidden>
                 <circle
                     className="ring-track"
                     cx={size / 2}
@@ -50,7 +55,7 @@ export function ScoreRing({
                 />
             </svg>
             <div className="ring-center">
-                <span className="ring-score" style={{ fontSize: size * 0.3 }}>
+                <span className="ring-score num" style={{ fontSize: size * 0.3 }}>
                     {score === null ? '—' : score}
                 </span>
                 <span className="ring-grade" style={{ color: tone }}>
