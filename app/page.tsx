@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { Brand } from '@/components/Brand';
+import { BrandLockup } from '@/components/Brand';
 import { ScoreRing } from '@/components/ScoreRing';
 import { SeverityBadge } from '@/components/SeverityBadge';
 import { IconAlert, IconCheck, IconLock, IconShield } from '@/components/icons';
@@ -53,7 +53,7 @@ export default function LandingPage() {
             <header className="site-header">
                 <div className="wrap site-header-inner">
                     <Link href="/" style={{ textDecoration: 'none' }}>
-                        <Brand />
+                        <BrandLockup size={32} />
                     </Link>
                     <nav className="row" style={{ gap: 18 }}>
                         <a href="#how" className="small muted" style={{ color: 'var(--muted)' }}>
