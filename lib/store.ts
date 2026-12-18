@@ -1,5 +1,6 @@
 import { demoSites, type DemoSite } from './demo';
 import type { Grade, ScanResult } from './scanner/types';
+import type { PlanCode } from './plans';
 
 /**
  * مخزن مؤقت في الذاكرة لحد ما قاعدة البيانات تدخل.
@@ -55,6 +56,7 @@ export interface User {
     email: string;
     passwordHash: string;
     emailVerified: boolean;
+    role: 'owner' | 'admin';
     createdAt: string;
 }
 
@@ -99,20 +101,42 @@ type AccountStore = {
     sessions: Session[];
     emailTokens: EmailToken[];
     sites: ApiSite[];
+    notifications: AppNotification[];
+    blocklist: BlockedDomain[];
+    subscriptions: SubscriptionRow[];
+    usage: UsageRow[];
 };
 
 const accountStore = globalThis as unknown as { __harisAccounts?: AccountStore };
 
 function accounts(): AccountStore {
     if (!accountStore.__harisAccounts) {
-        accountStore.__harisAccounts = { users: [], sessions: [], emailTokens: [], sites: [] };
+        accountStore.__harisAccounts = {
+            users: [],
+            sessions: [],
+            emailTokens: [],
+            sites: [],
+            notifications: [],
+            blocklist: [],
+            subscriptions: [],
+            usage: [],
+        };
     }
     return accountStore.__harisAccounts;
 }
 
 /** للاختبارات بس: تصفير الحالة بين الحالات. */
 export function resetAccounts(): void {
-    accountStore.__harisAccounts = { users: [], sessions: [], emailTokens: [], sites: [] };
+    accountStore.__harisAccounts = {
+        users: [],
+        sessions: [],
+        emailTokens: [],
+        sites: [],
+        notifications: [],
+        blocklist: [],
+        subscriptions: [],
+        usage: [],
+    };
 }
 
 function newId(prefix: string): string {
@@ -126,10 +150,20 @@ export function createUser(email: string, passwordHash: string): User {
         email,
         passwordHash,
         emailVerified: false,
+        role: 'owner',
         createdAt: new Date().toISOString(),
     };
     store.users.push(user);
     return user;
+}
+
+export function listUsers(): User[] {
+    return accounts().users;
+}
+
+export function setUserRole(userId: string, role: User['role']): void {
+    const user = findUserById(userId);
+    if (user) user.role = role;
 }
 
 export function findUserByEmail(email: string): User | undefined {
@@ -143,6 +177,16 @@ export function findUserById(id: string): User | undefined {
 export function markEmailVerified(userId: string): void {
     const user = findUserById(userId);
     if (user) user.emailVerified = true;
+}
+
+export function updateUserPassword(userId: string, passwordHash: string): void {
+    const user = findUserById(userId);
+    if (user) user.passwordHash = passwordHash;
+}
+
+export function deleteSessionsForUser(userId: string): void {
+    const store = accounts();
+    store.sessions = store.sessions.filter((session) => session.userId !== userId);
 }
 
 export function createSession(tokenHash: string, userId: string, ttlMs: number): Session {
@@ -242,11 +286,175 @@ export function saveApiScan(site: ApiSite, result: ScanResult): void {
     site.grade = result.grade;
     site.lastScanAt = result.finishedAt;
     site.findingsCount = result.findings.length;
+    site.nextScanAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
     if (result.score !== null && result.grade) {
         site.history = [...(site.history ?? []), { score: result.score, grade: result.grade, at: result.finishedAt }].slice(-12);
     }
 }
 
+// ---------------------------------------------------------------------------
+// التنبيهات
+// ---------------------------------------------------------------------------
+
+export type NotificationKind = 'score_drop' | 'new_critical' | 'scan_failed' | 'verify_ok';
+
+export interface AppNotification {
+    id: string;
+    userId: string;
+    siteId: string | null;
+    kind: NotificationKind;
+    payload: Record<string, unknown>;
+    readAt: string | null;
+    createdAt: string;
+}
+
+export function createNotification(
+    userId: string,
+    siteId: string | null,
+    kind: NotificationKind,
+    payload: Record<string, unknown> = {},
+): AppNotification {
+    const notification: AppNotification = {
+        id: newId('ntf'),
+        userId,
+        siteId,
+        kind,
+        payload,
+        readAt: null,
+        createdAt: new Date().toISOString(),
+    };
+    accounts().notifications.push(notification);
+    return notification;
+}
+
+export function listNotificationsForUser(userId: string, limit = 5): AppNotification[] {
+    return accounts()
+        .notifications.filter((item) => item.userId === userId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+        .slice(0, limit);
+}
+
+// ---------------------------------------------------------------------------
+// قائمة منع النطاقات
+// ---------------------------------------------------------------------------
+
+export type BlockedSource = 'owner_request' | 'platform' | 'legal' | 'abuse';
+
+export interface BlockedDomain {
+    domain: string;
+    reason: string;
+    source: BlockedSource;
+    createdAt: string;
+}
+
+export function listBlocklist(): BlockedDomain[] {
+    return accounts().blocklist;
+}
+
+export function addBlockedDomain(domain: string, reason: string, source: BlockedSource = 'owner_request'): BlockedDomain {
+    const store = accounts();
+    const existing = store.blocklist.find((item) => item.domain === domain);
+    if (existing) return existing;
+    const entry: BlockedDomain = { domain, reason, source, createdAt: new Date().toISOString() };
+    store.blocklist.push(entry);
+    return entry;
+}
+
+export function removeBlockedDomain(domain: string): void {
+    const store = accounts();
+    store.blocklist = store.blocklist.filter((item) => item.domain !== domain);
+}
+
+/** بيطابق النطاق نفسه أو أي نطاق فرعي تحته. */
+export function findBlockedDomain(host: string): string | null {
+    const match = accounts().blocklist.find(
+        (item) => host === item.domain || host.endsWith(`.${item.domain}`),
+    );
+    return match?.domain ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// الاشتراكات والحصص
+// ---------------------------------------------------------------------------
+
+export interface SubscriptionRow {
+    id: string;
+    userId: string;
+    planCode: PlanCode;
+    status: 'active' | 'canceled';
+    provider: string;
+    providerRef: string | null;
+    currentPeriodEnd: string | null;
+    createdAt: string;
+}
+
+export interface UsageRow {
+    userId: string;
+    kind: 'scan' | 'api_call' | 'ai_call';
+    /** الشهر بصيغة YYYY-MM */
+    period: string;
+    used: number;
+}
+
+export function currentPeriod(): string {
+    return new Date().toISOString().slice(0, 7);
+}
+
+export function getActiveSubscription(userId: string): SubscriptionRow | undefined {
+    return accounts().subscriptions.find((item) => item.userId === userId && item.status === 'active');
+}
+
+export function setSubscription(
+    userId: string,
+    planCode: PlanCode,
+    providerRef: string | null,
+    currentPeriodEnd: string | null,
+): SubscriptionRow {
+    const store = accounts();
+    for (const item of store.subscriptions) {
+        if (item.userId === userId && item.status === 'active') item.status = 'canceled';
+    }
+    const row: SubscriptionRow = {
+        id: newId('sub'),
+        userId,
+        planCode,
+        status: 'active',
+        provider: 'paymob',
+        providerRef,
+        currentPeriodEnd,
+        createdAt: new Date().toISOString(),
+    };
+    store.subscriptions.push(row);
+    return row;
+}
+
+export function getMonthlyUsage(userId: string, kind: UsageRow['kind']): number {
+    const period = currentPeriod();
+    return (
+        accounts().usage.find(
+            (item) => item.userId === userId && item.kind === kind && item.period === period,
+        )?.used ?? 0
+    );
+}
+
+export function incrementMonthlyUsage(userId: string, kind: UsageRow['kind']): number {
+    const store = accounts();
+    const period = currentPeriod();
+    let row = store.usage.find(
+        (item) => item.userId === userId && item.kind === kind && item.period === period,
+    );
+    if (!row) {
+        row = { userId, kind, period, used: 0 };
+        store.usage.push(row);
+    }
+    row.used += 1;
+    return row.used;
+}
+
 export function findAnySite(siteId: string): ApiSite | undefined {
     return accounts().sites.find((site) => site.id === siteId);
+}
+
+export function listAllSites(): ApiSite[] {
+    return accounts().sites;
 }

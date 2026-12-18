@@ -84,9 +84,16 @@ export function AuthForm({ mode }: { mode: Mode }) {
             </div>
 
             <div className="field" style={{ marginBottom: 8 }}>
-                <label className="label" htmlFor="password">
-                    كلمة السر
-                </label>
+                <div className="row-between" style={{ marginBottom: 0 }}>
+                    <label className="label" htmlFor="password" style={{ marginBottom: 0 }}>
+                        كلمة السر
+                    </label>
+                    {!isSignup && (
+                        <Link href="/forgot-password" className="tiny">
+                            نسيتها؟
+                        </Link>
+                    )}
+                </div>
                 <div className="input-wrap">
                     <input
                         id="password"

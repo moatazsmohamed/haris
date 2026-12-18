@@ -7,7 +7,7 @@
 <p align="center">
   <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15-123D3A?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-16877D?style=flat-square" />
-  <img alt="Tests" src="https://img.shields.io/badge/tests-76%20passing-22C55E?style=flat-square" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-86%20passing-22C55E?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-3B82F6?style=flat-square" />
 </p>
 
@@ -41,20 +41,28 @@
 - **واجهة عربية RTL موبايل أولاً:** الصفحة الرئيسية، لوحة التحكم، إضافة موقع بثلاث طرق إثبات، صفحة الموقع، والتقرير.
 - **إثبات ملكية حقيقي:** توكن عشوائي من السيرفر بيترجع مرة واحدة، والداتابيز بتخزن الـhash بس. التحقق بثلاث طرق: سجل TXT، ملف على `/.well-known/`، أو وسم meta — بحد ١٠ محاولات في الساعة.
 - **حسابات وجلسات:** تسجيل/دخول/خروج بكوكي HttpOnly، وكلمات السر بـscrypt، مع حدود معدل على الدخول والتسجيل.
+- **إيميل التحقق واستعادة كلمة السر:** توكنات عشوائية بتتخزن كـhash، صفحات `/verify-email` و`/forgot-password` و`/reset-password`، وإعادة إرسال من الداشبورد. الإرسال بـResend لو المفتاح موجود، وإلا الرسالة بتظهر في لوج السيرفر (تطوير).
+- **فحص مجدول:** مسار `/api/v1/cron/scan` محمي بـ`CRON_SECRET` بيفحص المواقع اللي ميعادها جه، ويسجّل تنبيهات لو الدرجة نزلت أو فيه ثغرة حرجة جديدة.
+- **باقات وحصص:** حدود المواقع والفحوصات الشهرية حسب الباقة، صفحة `/billing`، وwebhook لـPaymob بيتحقق من التوقيع وبيفعّل الاشتراك.
+- **لوحة إدارة:** إحصائيات، قائمة منع النطاقات (بتأثر على الفحص والتكوين)، آخر الفحوصات، والمستخدمين.
 - **حمايات في الكود مش في الكلام:** رفض الفحص قبل إثبات الملكية، منع SSRF وDNS rebinding، رفض المنصات المشتركة، فحص أصل الطلبات (CSRF)، سياسة CSP، وحدود طلبات صارمة.
 
 ## المعمارية
 
 ```
-app/                 الصفحات (App Router) + مسارات API + server action للفحص
+app/                 الصفحات (App Router) + مسارات API + server actions
 components/          الواجهة: ScoreRing، FindingsList، Shell، AddSiteFlow، الأيقونات
 lib/scanner/         المحرك: rules، guard، tls، headers، cookies، dns، versions، score، scan
 lib/repo.ts          المستودع: واجهة واحدة + تنفيذين (ذاكرة / Postgres)
 lib/verify.ts        إثبات الملكية: TXT / ملف / meta، بمقارنة hash وبحمايات SSRF
-lib/session.ts       جلسة السيرفر كومبوننتس
+lib/session.ts       جلسة السيرفر كومبوننتس + صلاحية الأدمن
 lib/rate-limit.ts    حدود المعدل (لكل process)
+lib/mailer.ts        إرسال الإيميل (Resend أو لوج في التطوير)
+lib/plans.ts         الباقات وحدودها
+lib/paymob.ts        توقيع Paymob والتحقق منه
+lib/notifications.ts مقارنة الفحوصات وطلوع التنبيهات
 db/schema.sql        مخطط Postgres الكامل
-tests/               76 اختبار (node:test)
+tests/               86 اختبار (node:test)
 scripts/scan.mts     تشغيل فحص من التيرمنال
 ```
 
@@ -79,6 +87,26 @@ npm run scan -- example.com --json
 
 حدود المعدل دلوقتي في الذاكرة لكل process؛ في الإنتاج متعدد النسخ محتاجة Redis أو جدول في الداتابيز.
 
+## متغيرات البيئة
+
+كل الإعدادات الحساسة من البيئة، مفيش أي قيمة في الكود ولا ملف `.env` متعقّب.
+
+| المتغير | مطلوب؟ | الغرض |
+| --- | --- | --- |
+| `DATABASE_URL` | في الإنتاج | connection string لـPostgres (Neon). من غيره بيستخدم مخزن الذاكرة. |
+| `HARIS_APP_URL` | مستحسن | أصل التطبيق في روابط الإيميل والدفع. |
+| `RESEND_API_KEY` | اختياري | إرسال الإيميل عبر Resend. من غيره الرسالة بتطبع في لوج السيرفر (تطوير). |
+| `HARIS_MAIL_FROM` | اختياري | المُرسِل في Resend. |
+| `CRON_SECRET` | في الإنتاج | سر مسار الفحص المجدول (`Authorization: Bearer` أو `x-cron-secret`). |
+| `HARIS_ADMIN_EMAILS` | اختياري | إيميلات أدمن مفصولة بفواصل (bootstrap أول أدمن). |
+| `PAYMOB_SECRET_KEY` · `PAYMOB_PUBLIC_KEY` · `PAYMOB_INTEGRATION_ID` · `PAYMOB_HMAC_SECRET` | للدفع | مفاتيح Paymob. من غيرها الترقية بترجع برسالة والـwebhook بيرفض. |
+
+الفحص المجدول: نادى المسار من أي جدولة كل ١٥ دقيقة مثلًا:
+
+```bash
+curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<app>/api/v1/cron/scan
+```
+
 ## الحالة
 
 | الجزء | الحالة |
@@ -86,9 +114,12 @@ npm run scan -- example.com --json
 | الهوية والواجهة | جاهزة |
 | محرك الفحص | جاهز ومتحقق على مواقع حقيقية |
 | مخطط قاعدة البيانات | جاهز ومتحقق على PGlite |
-| المصادقة والـAPI | جاهز (من غير إرسال إيميل تحقق لسه) |
+| المصادقة والـAPI | جاهز (تحقق إيميل واستعادة كلمة سر) |
 | قاعدة البيانات في التشغيل | جاهزة عبر طبقة Repo: `DATABASE_URL` لـNeon، أو ذاكرة في التطوير |
-| النشر والدفع | بره النطاق حاليًا |
+| الفحص المجدول والتنبيهات | جاهز بمسار cron محمي |
+| لوحة الإدارة | جاهزة (`HARIS_ADMIN_EMAILS` أول أدمن) |
+| الباقات والدفع | الحدود والحصص جاهزة، والتفعيل عبر Paymob لما المفاتيح تتظبط |
+| النشر | بره النطاق حاليًا |
 
 ## الهوية
 

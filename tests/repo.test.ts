@@ -175,3 +175,31 @@ test('الفحص بيرجع من الداتايز بنفس شكل المحرك،
     assert.equal(await repo.getLatestScan(other.id, site.id), undefined);
     assert.deepEqual(await repo.listScanHistory(other.id, site.id), []);
 });
+
+test('الباقة الافتراضية والحصص وترقية الاشتراك', async () => {
+    const user = await repo.createUser('plan@example.com', 'hash');
+    const plan = await repo.getPlanForUser(user.id);
+    assert.equal(plan.code, 'free');
+    assert.equal(plan.maxSites, 1);
+
+    assert.equal(await repo.getUsage(user.id, 'scan'), 0);
+    assert.equal(await repo.incrementUsage(user.id, 'scan'), 1);
+    assert.equal(await repo.incrementUsage(user.id, 'scan'), 2);
+
+    await repo.activateSubscription(user.id, 'monthly', 'paymob-ref', new Date(Date.now() + 86_400_000).toISOString());
+    const upgraded = await repo.getPlanForUser(user.id);
+    assert.equal(upgraded.code, 'monthly');
+    assert.equal(upgraded.maxSites, 5);
+});
+
+test('التنبيهات بتتسجل وترجع مع اسم الموقع', async () => {
+    const user = await repo.createUser('notify@example.com', 'hash');
+    const site = await repo.createSite(user.id, 'notify.example', 'token');
+    await repo.createNotification(user.id, site.id, 'score_drop', { from: 80, to: 70 });
+
+    const list = await repo.listNotifications(user.id);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].kind, 'score_drop');
+    assert.equal(list[0].hostname, 'notify.example');
+    assert.deepEqual(list[0].payload, { from: 80, to: 70 });
+});

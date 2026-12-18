@@ -1625,6 +1625,34 @@ li {
     }
 }
 
+/* ---------- tables ---------- */
+
+.table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.875rem;
+}
+
+.table th {
+    text-align: start;
+    font-size: 0.75rem;
+    font-weight: 600;
+    color: var(--muted);
+    padding: 0.45rem 0.5rem;
+    border-bottom: 1px solid var(--hairline);
+    white-space: nowrap;
+}
+
+.table td {
+    padding: 0.55rem 0.5rem;
+    border-bottom: 1px solid var(--hairline);
+    vertical-align: middle;
+}
+
+.table tr:last-child td {
+    border-bottom: 0;
+}
+
 /* ---------- stepper ---------- */
 
 .stepper {

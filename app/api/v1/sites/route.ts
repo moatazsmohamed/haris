@@ -39,8 +39,15 @@ export async function POST(request: Request) {
     if (!check.ok) return fail(check.code, 422, check.message);
 
     const repo = await getRepo();
+    const blocked = await repo.findBlockedDomain(check.host);
+    if (blocked) return fail('DOMAIN_BLOCKED', 403);
     if (await repo.findSiteByHostname(user.id, check.host)) {
         return fail('SITE_EXISTS', 409, 'الموقع ده مضاف عندك قبل كده.');
+    }
+
+    const [plan, existingSites] = await Promise.all([repo.getPlanForUser(user.id), repo.listSites(user.id)]);
+    if (existingSites.length >= plan.maxSites) {
+        return fail('PLAN_LIMIT', 402, 'وصلت للحد الأقصى من المواقع في باقتك. رقّي الباقة من صفحة الباقات.');
     }
 
     // التوكن بيترجع للمستخدم مرة واحدة بس؛ الداتايز بتخزن الـhash.

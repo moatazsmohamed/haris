@@ -11,6 +11,7 @@ import { resetRateLimit } from '../lib/rate-limit';
 beforeEach(() => {
     resetAccounts();
     resetRateLimit();
+    process.env.HARIS_MAIL_QUIET = '1';
 });
 
 function jsonRequest(url: string, body: unknown, cookie?: string): Request {

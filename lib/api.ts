@@ -19,12 +19,17 @@ const MESSAGES: Record<string, string> = {
     SITE_NOT_FOUND: 'الموقع مش موجود.',
     SITE_NOT_VERIFIED: 'الموقع لسه ما اتأكدش إنه بتاعك.',
     SITE_ALREADY_VERIFIED: 'الموقع ده متحقق بالفعل.',
+    DOMAIN_BLOCKED: 'النطاق ده في قائمة المنع، والفحص مش مسموح.',
+    PLAN_LIMIT: 'وصلت لحد باقتك. رقّي الباقة أو استنى الشهر الجاي.',
+    PAYMENT_NOT_CONFIGURED: 'الدفع مش متظبط على السيرفر.',
     VERIFICATION_FAILED: 'التحقق فشل. اتأكد إن التوكن منشور على الموقع وجرب تاني.',
     TOKEN_EXPIRED: 'التوكن انتهت صلاحيته. اطلب توكن جديد.',
     INVALID_METHOD: 'طريقة التحقق مش معروفة.',
     SCAN_FAILED: 'الفحص ماقدرش يكمل.',
     CROSS_ORIGIN: 'الطلب لازم ييجي من نفس الموقع.',
     RATE_LIMITED: 'محاولات كتير في وقت قصير. استنى شوية وجرب تاني.',
+    INVALID_TOKEN: 'الرابط غير صالح أو منتهي أو اتستخدم قبل كده.',
+    EMAIL_ALREADY_VERIFIED: 'الإيميل متحقق بالفعل.',
     NOT_FOUND: 'المسار مش موجود.',
 };
 

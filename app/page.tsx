@@ -363,9 +363,7 @@ export default function LandingPage() {
                         <div className="grid grid-3">
                             <article className="card price-card">
                                 <h3>مجاني</h3>
-                                <p className="price">
-                                    ٠ <span className="small muted">جنيه</span>
-                                </p>
+                                <p className="price">مجانًا</p>
                                 <ul>
                                     <li>
                                         <IconCheck size={15} /> موقع واحد

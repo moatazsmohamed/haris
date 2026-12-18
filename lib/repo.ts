@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import type { DbClient } from './db';
-import type { ApiSite, EmailToken, User } from './store';
+import type { ApiSite, AppNotification, BlockedDomain, BlockedSource, EmailToken, NotificationKind, User } from './store';
 import type { Category, CheckStatus, Grade, ScanResult, ScanStatus, Severity } from './scanner/types';
 import type { VerifyMethod } from './verify';
+import { PLANS, type Plan, type PlanCode } from './plans';
 
 /**
  * مستودع واحد بواجهة واحدة، وله تنفيذين: ذاكرة (للتطوير) وPostgres (للإنتاج والاختبارات).
@@ -16,6 +17,8 @@ export type Repo = {
     findUserByEmail(email: string): Promise<User | undefined>;
     findUserById(id: string): Promise<User | undefined>;
     markEmailVerified(userId: string): Promise<void>;
+    updatePassword(userId: string, passwordHash: string): Promise<void>;
+    deleteSessionsForUser(userId: string): Promise<void>;
     createSession(tokenHash: string, userId: string, ttlMs: number): Promise<void>;
     findSessionUser(tokenHash: string): Promise<User | undefined>;
     deleteSession(tokenHash: string): Promise<void>;
@@ -31,6 +34,34 @@ export type Repo = {
     saveScan(siteId: string, result: ScanResult): Promise<void>;
     getLatestScan(userId: string, siteId: string): Promise<ScanResult | undefined>;
     listScanHistory(userId: string, siteId: string, limit?: number): Promise<ScanHistoryPoint[]>;
+    listDueSites(nowIso: string, limit: number): Promise<ApiSite[]>;
+    createNotification(userId: string, siteId: string | null, kind: NotificationKind, payload: Record<string, unknown>): Promise<void>;
+    listNotifications(userId: string, limit?: number): Promise<NotificationView[]>;
+    listUsers(limit?: number): Promise<User[]>;
+    setUserRole(userId: string, role: User['role']): Promise<void>;
+    countStats(): Promise<AdminStats>;
+    listBlocklist(): Promise<BlockedDomain[]>;
+    addBlockedDomain(domain: string, reason: string, source: BlockedSource): Promise<void>;
+    removeBlockedDomain(domain: string): Promise<void>;
+    findBlockedDomain(host: string): Promise<string | null>;
+    listRecentScans(limit?: number): Promise<RecentScan[]>;
+    getPlanForUser(userId: string): Promise<Plan>;
+    getUsage(userId: string, kind: 'scan' | 'api_call' | 'ai_call'): Promise<number>;
+    incrementUsage(userId: string, kind: 'scan' | 'api_call' | 'ai_call'): Promise<number>;
+    activateSubscription(userId: string, planCode: PlanCode, providerRef: string, periodEnd: string): Promise<void>;
+};
+
+export type NotificationView = AppNotification & { hostname: string | null };
+
+export type AdminStats = { users: number; sites: number; scans: number; failedScans: number };
+
+export type RecentScan = {
+    id: string;
+    hostname: string;
+    status: string;
+    score: number | null;
+    finishedAt: string | null;
+    error: string | null;
 };
 
 type UserRow = {
@@ -38,6 +69,7 @@ type UserRow = {
     email: string;
     password_hash: string;
     email_verified_at: string | Date | null;
+    role: string | null;
     created_at: string | Date;
 };
 
@@ -87,6 +119,26 @@ type FindingRow = {
     evidence: Record<string, unknown> | null;
 };
 
+type PlanRow = {
+    code: PlanCode;
+    name_ar: string;
+    price_egp: number;
+    max_sites: number;
+    scans_per_month: number;
+    scan_interval_days: number;
+};
+
+function toPlan(row: PlanRow): Plan {
+    return {
+        code: row.code,
+        nameAr: row.name_ar,
+        priceEgp: row.price_egp,
+        maxSites: row.max_sites,
+        scansPerMonth: row.scans_per_month,
+        scanIntervalDays: row.scan_interval_days,
+    };
+}
+
 function iso(value: string | Date | null): string | null {
     if (!value) return null;
     return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -98,12 +150,12 @@ function toUser(row: UserRow): User {
         email: row.email,
         passwordHash: row.password_hash,
         emailVerified: Boolean(row.email_verified_at),
+        role: row.role === 'admin' ? 'admin' : 'owner',
         createdAt: iso(row.created_at) ?? new Date().toISOString(),
     };
 }
 
-function toSite(row: SiteRow): ApiSite {
-    return {
+function toSite(row: SiteRow): ApiSite {    return {
         id: row.id,
         userId: row.user_id,
         hostname: row.hostname,
@@ -159,6 +211,14 @@ export function createPostgresRepo(db: DbClient): Repo {
 
         async markEmailVerified(userId) {
             await db.query('update users set email_verified_at = now() where id = $1 and email_verified_at is null', [userId]);
+        },
+
+        async updatePassword(userId, passwordHash) {
+            await db.query('update users set password_hash = $2 where id = $1', [userId, passwordHash]);
+        },
+
+        async deleteSessionsForUser(userId) {
+            await db.query('delete from sessions where user_id = $1', [userId]);
         },
 
         async createSession(tokenHash, userId, ttlMs) {
@@ -380,6 +440,178 @@ export function createPostgresRepo(db: DbClient): Repo {
                 .map((row) => ({ score: row.score, grade: row.grade, at: iso(row.finished_at) ?? '' }))
                 .reverse();
         },
+
+        async listDueSites(nowIso, limit) {
+            const { rows } = await db.query<SiteRow>(
+                `${SITE_SELECT}
+                 where s.deleted_at is null and s.status = 'verified'
+                   and (s.next_scan_at is null or s.next_scan_at <= $1::timestamptz)
+                 order by s.next_scan_at nulls first limit $2`,
+                [nowIso, limit],
+            );
+            return rows.map(toSite);
+        },
+
+        async createNotification(userId, siteId, kind, payload) {
+            await db.query(
+                `insert into notifications (user_id, site_id, kind, payload) values ($1, $2, $3, $4::jsonb)`,
+                [userId, siteId, kind, JSON.stringify(payload)],
+            );
+        },
+
+        async listNotifications(userId, limit = 5) {
+            const { rows } = await db.query<{
+                id: string;
+                site_id: string | null;
+                kind: NotificationKind;
+                payload: Record<string, unknown> | null;
+                read_at: string | Date | null;
+                created_at: string | Date;
+                hostname: string | null;
+            }>(
+                `select n.*, s.hostname from notifications n
+                 left join sites s on s.id = n.site_id
+                 where n.user_id = $1 order by n.created_at desc limit $2`,
+                [userId, limit],
+            );
+            return rows.map((row) => ({
+                id: row.id,
+                userId,
+                siteId: row.site_id,
+                kind: row.kind,
+                payload: row.payload ?? {},
+                readAt: iso(row.read_at),
+                createdAt: iso(row.created_at) ?? '',
+                hostname: row.hostname,
+            }));
+        },
+
+        async listUsers(limit = 50) {
+            const { rows } = await db.query<UserRow>(
+                'select * from users where deleted_at is null order by created_at desc limit $1',
+                [limit],
+            );
+            return rows.map(toUser);
+        },
+
+        async setUserRole(userId, role) {
+            await db.query('update users set role = $2::user_role where id = $1', [userId, role]);
+        },
+
+        async countStats() {
+            const { rows } = await db.query<{ users: number; sites: number; scans: number; failed_scans: number }>(
+                `select (select count(*)::int from users where deleted_at is null) as users,
+                        (select count(*)::int from sites where deleted_at is null) as sites,
+                        (select count(*)::int from scans) as scans,
+                        (select count(*)::int from scans where status = 'failed') as failed_scans`,
+            );
+            const row = rows[0];
+            return { users: row.users, sites: row.sites, scans: row.scans, failedScans: row.failed_scans };
+        },
+
+        async listBlocklist() {
+            const { rows } = await db.query<{
+                domain: string;
+                reason: string;
+                source: BlockedSource;
+                created_at: string | Date;
+            }>('select * from domain_blocklist order by created_at desc');
+            return rows.map((row) => ({
+                domain: row.domain,
+                reason: row.reason,
+                source: row.source,
+                createdAt: iso(row.created_at) ?? '',
+            }));
+        },
+
+        async addBlockedDomain(domain, reason, source) {
+            await db.query(
+                `insert into domain_blocklist (domain, reason, source) values ($1, $2, $3::text)
+                 on conflict (domain) do update set reason = excluded.reason, source = excluded.source`,
+                [domain, reason, source],
+            );
+        },
+
+        async removeBlockedDomain(domain) {
+            await db.query('delete from domain_blocklist where domain = $1', [domain]);
+        },
+
+        async findBlockedDomain(host) {
+            const { rows } = await db.query<{ domain: string }>(
+                `select domain from domain_blocklist
+                 where $1 = domain or $1 like '%.' || domain
+                 order by length(domain) desc limit 1`,
+                [host],
+            );
+            return rows[0]?.domain ?? null;
+        },
+
+        async listRecentScans(limit = 10) {
+            const { rows } = await db.query<{
+                id: string;
+                hostname: string;
+                status: string;
+                score: number | null;
+                finished_at: string | Date | null;
+                error: string | null;
+            }>(
+                `select sc.id, s.hostname, sc.status, sc.score, sc.finished_at,
+                        coalesce(sc.error_message, sc.error_code) as error
+                 from scans sc join sites s on s.id = sc.site_id
+                 order by sc.created_at desc limit $1`,
+                [limit],
+            );
+            return rows.map((row) => ({
+                id: row.id,
+                hostname: row.hostname,
+                status: row.status,
+                score: row.score,
+                finishedAt: iso(row.finished_at),
+                error: row.error,
+            }));
+        },
+
+        async getPlanForUser(userId) {
+            const { rows } = await db.query<PlanRow>(
+                `select p.* from plans p where p.code = coalesce((
+                    select s.plan_code from subscriptions s
+                    where s.user_id = $1 and s.status = 'active'
+                      and (s.current_period_end is null or s.current_period_end > now())
+                    order by s.created_at desc limit 1
+                 ), 'free'::plan_code)`,
+                [userId],
+            );
+            return toPlan(rows[0]);
+        },
+
+        async getUsage(userId, kind) {
+            const { rows } = await db.query<{ used: number }>(
+                `select used from usage_counters
+                 where user_id = $1 and kind = $2 and period = date_trunc('month', now())::date`,
+                [userId, kind],
+            );
+            return rows[0]?.used ?? 0;
+        },
+
+        async incrementUsage(userId, kind) {
+            const { rows } = await db.query<{ used: number }>(
+                `insert into usage_counters (user_id, kind, period, used)
+                 values ($1, $2, date_trunc('month', now())::date, 1)
+                 on conflict (user_id, kind, period) do update set used = usage_counters.used + 1
+                 returning used`,
+                [userId, kind],
+            );
+            return rows[0].used;
+        },
+
+        async activateSubscription(userId, planCode, providerRef, periodEnd) {
+            await db.query(`update subscriptions set status = 'canceled' where user_id = $1 and status = 'active'`, [userId]);
+            await db.query(
+                `insert into subscriptions (user_id, plan_code, status, provider, provider_ref, current_period_end)
+                 values ($1, $2::plan_code, 'active', 'paymob', $3, $4::timestamptz)`,
+                [userId, planCode, providerRef, periodEnd],
+            );
+        },
     };
 }
 
@@ -392,6 +624,8 @@ export function createMemoryRepo(store: {
     findUserByEmail: (email: string) => User | undefined;
     findUserById: (id: string) => User | undefined;
     markEmailVerified: (id: string) => void;
+    updateUserPassword: (id: string, hash: string) => void;
+    deleteSessionsForUser: (id: string) => void;
     createSession: (hash: string, userId: string, ttl: number) => unknown;
     findSessionUser: (hash: string) => User | undefined;
     deleteSession: (hash: string) => void;
@@ -404,12 +638,32 @@ export function createMemoryRepo(store: {
     markSiteVerified: (site: ApiSite, method?: ApiSite['verificationMethod']) => void;
     saveApiScan: (site: ApiSite, result: ScanResult) => void;
     findAnySite: (siteId: string) => ApiSite | undefined;
+    listAllSites: () => ApiSite[];
+    createNotification: (
+        userId: string,
+        siteId: string | null,
+        kind: NotificationKind,
+        payload: Record<string, unknown>,
+    ) => AppNotification;
+    listNotificationsForUser: (userId: string, limit?: number) => AppNotification[];
+    listUsers: () => User[];
+    setUserRole: (userId: string, role: User['role']) => void;
+    listBlocklist: () => BlockedDomain[];
+    addBlockedDomain: (domain: string, reason: string, source: BlockedSource) => BlockedDomain;
+    removeBlockedDomain: (domain: string) => void;
+    findBlockedDomain: (host: string) => string | null;
+    getActiveSubscription: (userId: string) => { planCode: PlanCode } | undefined;
+    setSubscription: (userId: string, planCode: PlanCode, providerRef: string | null, periodEnd: string | null) => unknown;
+    getMonthlyUsage: (userId: string, kind: 'scan' | 'api_call' | 'ai_call') => number;
+    incrementMonthlyUsage: (userId: string, kind: 'scan' | 'api_call' | 'ai_call') => number;
 }): Repo {
     return {
         createUser: async (email, hash) => store.createUser(email, hash),
         findUserByEmail: async (email) => store.findUserByEmail(email),
         findUserById: async (id) => store.findUserById(id),
         markEmailVerified: async (id) => store.markEmailVerified(id),
+        updatePassword: async (id, hash) => store.updateUserPassword(id, hash),
+        deleteSessionsForUser: async (id) => store.deleteSessionsForUser(id),
         createSession: async (hash, userId, ttl) => void store.createSession(hash, userId, ttl),
         findSessionUser: async (hash) => store.findSessionUser(hash),
         deleteSession: async (hash) => store.deleteSession(hash),
@@ -448,6 +702,53 @@ export function createMemoryRepo(store: {
             const site = store.findAnySite(siteId);
             return (site?.history ?? []).slice(-limit);
         },
+        listDueSites: async (nowIso, limit) =>
+            store
+                .listAllSites()
+                .filter((site) => site.status === 'verified' && (!site.nextScanAt || site.nextScanAt <= nowIso))
+                .slice(0, limit),
+        createNotification: async (userId, siteId, kind, payload) =>
+            void store.createNotification(userId, siteId, kind, payload),
+        listNotifications: async (userId, limit = 5) =>
+            store.listNotificationsForUser(userId, limit).map((notification) => ({
+                ...notification,
+                hostname: notification.siteId ? (store.findAnySite(notification.siteId)?.hostname ?? null) : null,
+            })),
+        listUsers: async () => store.listUsers(),
+        setUserRole: async (userId, role) => store.setUserRole(userId, role),
+        countStats: async () => {
+            const sites = store.listAllSites();
+            const scanned = sites.filter((site) => site.scan);
+            return {
+                users: store.listUsers().length,
+                sites: sites.length,
+                scans: scanned.reduce((sum, site) => sum + (site.history?.length ?? 0), 0),
+                failedScans: 0,
+            };
+        },
+        listBlocklist: async () => store.listBlocklist(),
+        addBlockedDomain: async (domain, reason, source) => void store.addBlockedDomain(domain, reason, source),
+        removeBlockedDomain: async (domain) => store.removeBlockedDomain(domain),
+        findBlockedDomain: async (host) => store.findBlockedDomain(host),
+        listRecentScans: async (limit = 10) =>
+            store
+                .listAllSites()
+                .filter((site) => site.scan)
+                .map((site) => ({
+                    id: site.id,
+                    hostname: site.hostname,
+                    status: site.scan?.status ?? 'unknown',
+                    score: site.scan?.score ?? null,
+                    finishedAt: site.scan?.finishedAt ?? null,
+                    error: site.scan?.error ?? null,
+                }))
+                .sort((a, b) => String(b.finishedAt).localeCompare(String(a.finishedAt)))
+                .slice(0, limit),
+        getPlanForUser: async (userId) => PLANS[store.getActiveSubscription(userId)?.planCode ?? 'free'],
+        getUsage: async (userId, kind) => store.getMonthlyUsage(userId, kind),
+        incrementUsage: async (userId, kind) => store.incrementMonthlyUsage(userId, kind),
+        activateSubscription: async (userId, planCode, providerRef, periodEnd) =>
+            void store.setSubscription(userId, planCode, providerRef, periodEnd),
     };
 }
 

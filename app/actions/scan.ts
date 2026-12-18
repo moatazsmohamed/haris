@@ -25,9 +25,15 @@ export async function runScan(formData: FormData) {
     const limit = rateLimit(`scan:${user.id}:${siteId}`, 10, 60 * 60 * 1000);
     if (!limit.ok) redirect(`/sites/${siteId}?scanError=RATE_LIMITED`);
 
+    const [plan, used] = await Promise.all([repo.getPlanForUser(user.id), repo.getUsage(user.id, 'scan')]);
+    if (used >= plan.scansPerMonth) redirect(`/sites/${siteId}?scanError=PLAN_LIMIT`);
+
+    if (await repo.findBlockedDomain(site.hostname)) redirect(`/sites/${siteId}?scanError=DOMAIN_BLOCKED`);
+    const blocklist = (await repo.listBlocklist()).map((item) => item.domain);
+
     let result;
     try {
-        result = await scanSite(site.hostname, { ownHosts: [...OWN_HOSTS, site.hostname] });
+        result = await scanSite(site.hostname, { ownHosts: [...OWN_HOSTS, site.hostname], blocklist });
     } catch (error) {
         const code = error instanceof Error ? error.message : 'SCAN_FAILED';
         redirect(`/sites/${siteId}?scanError=${encodeURIComponent(code)}`);
@@ -38,6 +44,7 @@ export async function runScan(formData: FormData) {
     }
 
     await repo.saveScan(siteId, result);
+    await repo.incrementUsage(user.id, 'scan');
     revalidatePath('/dashboard');
     revalidatePath(`/sites/${siteId}`);
     revalidatePath(`/scans/${siteId}`);
