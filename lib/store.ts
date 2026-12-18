@@ -244,3 +244,7 @@ export function saveApiScan(site: ApiSite, result: ScanResult): void {
     site.grade = result.grade;
     site.lastScanAt = result.finishedAt;
 }
+
+export function findAnySite(siteId: string): ApiSite | undefined {
+    return accounts().sites.find((site) => site.id === siteId);
+}

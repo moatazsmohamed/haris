@@ -1,6 +1,6 @@
 import { created, fail, readJson } from '@/lib/api';
 import { hashPassword, isEmailShaped, normalizeEmail } from '@/lib/auth';
-import { createUser, findUserByEmail } from '@/lib/store';
+import { getRepo } from '@/lib/repo-provider';
 
 type Body = { email?: string; password?: string };
 
@@ -12,8 +12,9 @@ export async function POST(request: Request) {
     const password = String(body.password ?? '');
     if (!isEmailShaped(email)) return fail('INVALID_EMAIL', 422);
     if (password.length < 8) return fail('PASSWORD_TOO_SHORT', 422);
-    if (findUserByEmail(email)) return fail('EMAIL_TAKEN', 409);
+    const repo = await getRepo();
+    if (await repo.findUserByEmail(email)) return fail('EMAIL_TAKEN', 409);
 
-    const user = createUser(email, await hashPassword(password));
+    const user = await repo.createUser(email, await hashPassword(password));
     return created({ user: { id: user.id, email: user.email, emailVerified: user.emailVerified } });
 }
