@@ -105,6 +105,7 @@ type AccountStore = {
     blocklist: BlockedDomain[];
     subscriptions: SubscriptionRow[];
     usage: UsageRow[];
+    apiKeys: ApiKey[];
 };
 
 const accountStore = globalThis as unknown as { __harisAccounts?: AccountStore };
@@ -120,6 +121,7 @@ function accounts(): AccountStore {
             blocklist: [],
             subscriptions: [],
             usage: [],
+            apiKeys: [],
         };
     }
     return accountStore.__harisAccounts;
@@ -136,6 +138,7 @@ export function resetAccounts(): void {
         blocklist: [],
         subscriptions: [],
         usage: [],
+        apiKeys: [],
     };
 }
 
@@ -449,6 +452,64 @@ export function incrementMonthlyUsage(userId: string, kind: UsageRow['kind']): n
     }
     row.used += 1;
     return row.used;
+}
+
+// ---------------------------------------------------------------------------
+// مفاتيح الـAPI
+// ---------------------------------------------------------------------------
+
+export interface ApiKey {
+    id: string;
+    userId: string;
+    name: string;
+    prefix: string;
+    keyHash: string;
+    scopes: string[];
+    lastUsedAt: string | null;
+    revokedAt: string | null;
+    createdAt: string;
+}
+
+export function createApiKey(
+    userId: string,
+    name: string,
+    prefix: string,
+    keyHash: string,
+    scopes: string[] = ['read'],
+): ApiKey {
+    const key: ApiKey = {
+        id: newId('key'),
+        userId,
+        name,
+        prefix,
+        keyHash,
+        scopes,
+        lastUsedAt: null,
+        revokedAt: null,
+        createdAt: new Date().toISOString(),
+    };
+    accounts().apiKeys.push(key);
+    return key;
+}
+
+export function listApiKeysForUser(userId: string): ApiKey[] {
+    return accounts()
+        .apiKeys.filter((key) => key.userId === userId && !key.revokedAt)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export function revokeApiKey(userId: string, keyId: string): void {
+    const key = accounts().apiKeys.find((item) => item.id === keyId && item.userId === userId);
+    if (key) key.revokedAt = new Date().toISOString();
+}
+
+export function findApiKeyByHash(keyHash: string): ApiKey | undefined {
+    return accounts().apiKeys.find((key) => key.keyHash === keyHash && !key.revokedAt);
+}
+
+export function touchApiKey(keyId: string): void {
+    const key = accounts().apiKeys.find((item) => item.id === keyId);
+    if (key) key.lastUsedAt = new Date().toISOString();
 }
 
 export function findAnySite(siteId: string): ApiSite | undefined {

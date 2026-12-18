@@ -1,10 +1,30 @@
 import { fail, ok } from '@/lib/api';
 import { getRepo } from '@/lib/repo-provider';
+import type { Repo } from '@/lib/repo';
+import type { ApiSite, NotificationKind } from '@/lib/store';
+import { alertMail, sendMail } from '@/lib/mailer';
 import { notificationForScan } from '@/lib/notifications';
 import { OWN_HOSTS } from '@/lib/scanner/constants';
 import { scanSite } from '@/lib/scanner/scan';
 
 export const maxDuration = 60;
+
+/** تنبيه واحد: بيتسجل في الداشبورد، وبيتبعت إيميل لصاحب الموقع لو الإعدادات سامحة. */
+async function notify(
+    repo: Repo,
+    site: ApiSite,
+    kind: NotificationKind,
+    payload: Record<string, unknown>,
+    message: string,
+) {
+    await repo.createNotification(site.userId, site.id, kind, payload);
+    try {
+        const owner = await repo.findUserById(site.userId);
+        if (owner) await sendMail({ to: owner.email, ...alertMail(site.hostname, message) });
+    } catch {
+        // الإيميل اختياري: التنبيه محفوظ في الداشبورد على أي حال.
+    }
+}
 
 /**
  * مسار الفحص المجدول: بيتنادى من cron (Vercel Cron أو أي جدولة) بسر في الهيدر.
@@ -42,9 +62,8 @@ async function run(request: Request) {
         try {
             const result = await scanSite(site.hostname, { ownHosts: [...OWN_HOSTS, site.hostname], blocklist });
             if (result.status === 'failed') {
-                await repo.createNotification(site.userId, site.id, 'scan_failed', {
-                    error: result.error ?? 'SCAN_FAILED',
-                });
+                const error = result.error ?? 'SCAN_FAILED';
+                await notify(repo, site, 'scan_failed', { error }, `فحص ${site.hostname} فشل: ${error}`);
                 results.push({ host: site.hostname, status: 'failed' });
                 continue;
             }
@@ -54,13 +73,16 @@ async function run(request: Request) {
 
             const notification = notificationForScan(previous, result);
             if (notification) {
-                await repo.createNotification(site.userId, site.id, notification.kind, notification.payload);
+                const message =
+                    notification.kind === 'new_critical'
+                        ? `فيه ثغرات حرجة جديدة على ${site.hostname}. راجعها في التقرير.`
+                        : `درجة الأمان على ${site.hostname} نزلت من ${String(notification.payload.from)} لـ${String(notification.payload.to)}.`;
+                await notify(repo, site, notification.kind, notification.payload, message);
             }
             results.push({ host: site.hostname, status: 'scanned', score: result.score });
         } catch (error) {
-            await repo.createNotification(site.userId, site.id, 'scan_failed', {
-                error: error instanceof Error ? error.message : 'SCAN_FAILED',
-            });
+            const message = error instanceof Error ? error.message : 'SCAN_FAILED';
+            await notify(repo, site, 'scan_failed', { error: message }, `فحص ${site.hostname} فشل: ${message}`);
             results.push({ host: site.hostname, status: 'failed' });
         }
     }

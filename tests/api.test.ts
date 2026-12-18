@@ -143,3 +143,35 @@ test('الموقع غير المتحقق ما بيتفحصش', async () => {
     const body = (await response.json()) as { error: { code: string } };
     assert.equal(body.error.code, 'SITE_NOT_VERIFIED');
 });
+
+test('مفتاح API بيشتغل كجلسة، والمفتاح الكامل بيظهر مرة واحدة بس', async () => {
+    const cookie = await signupAndLogin('keys@example.com');
+    const { POST: createKey } = await import('../app/api/v1/api-keys/route');
+    const created = await createKey(jsonRequest('http://x/api/v1/api-keys', { name: 'سكريبت' }, cookie));
+    assert.equal(created.status, 201);
+
+    const body = (await created.json()) as { key: string; apiKey: { prefix: string; keyHash?: string } };
+    assert.match(body.key, /^haris_[A-Za-z0-9_-]+_[A-Za-z0-9_-]+$/);
+    assert.equal(body.apiKey.keyHash, undefined);
+
+    const meResponse = await me(
+        new Request('http://x/api/v1/me', { headers: { authorization: `Bearer ${body.key}` } }),
+    );
+    assert.equal(meResponse.status, 200);
+    const meBody = (await meResponse.json()) as { user: { email: string } };
+    assert.equal(meBody.user.email, 'keys@example.com');
+
+    const revoked = await createKey(jsonRequest('http://x/api/v1/api-keys', { name: 'تاني' }, cookie));
+    const revokedBody = (await revoked.json()) as { key: string; apiKey: { id: string } };
+    const { DELETE } = await import('../app/api/v1/api-keys/[id]/route');
+    const response = await DELETE(
+        new Request(`http://x/api/v1/api-keys/${revokedBody.apiKey.id}`, { method: 'DELETE', headers: { cookie } }),
+        { params: Promise.resolve({ id: revokedBody.apiKey.id }) },
+    );
+    assert.equal(response.status, 200);
+
+    const afterRevoke = await me(
+        new Request('http://x/api/v1/me', { headers: { authorization: `Bearer ${revokedBody.key}` } }),
+    );
+    assert.equal(afterRevoke.status, 401);
+});

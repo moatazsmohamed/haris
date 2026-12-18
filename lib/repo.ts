@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { DbClient } from './db';
-import type { ApiSite, AppNotification, BlockedDomain, BlockedSource, EmailToken, NotificationKind, User } from './store';
+import type { ApiSite, ApiKey, AppNotification, BlockedDomain, BlockedSource, EmailToken, NotificationKind, User } from './store';
 import type { Category, CheckStatus, Grade, ScanResult, ScanStatus, Severity } from './scanner/types';
 import type { VerifyMethod } from './verify';
 import { PLANS, type Plan, type PlanCode } from './plans';
@@ -49,7 +49,14 @@ export type Repo = {
     getUsage(userId: string, kind: 'scan' | 'api_call' | 'ai_call'): Promise<number>;
     incrementUsage(userId: string, kind: 'scan' | 'api_call' | 'ai_call'): Promise<number>;
     activateSubscription(userId: string, planCode: PlanCode, providerRef: string, periodEnd: string): Promise<void>;
+    createApiKey(userId: string, name: string, prefix: string, keyHash: string, scopes?: string[]): Promise<ApiKeyView>;
+    listApiKeys(userId: string): Promise<ApiKeyView[]>;
+    revokeApiKey(userId: string, keyId: string): Promise<void>;
+    findApiKeyByHash(keyHash: string): Promise<{ id: string; userId: string; scopes: string[] } | undefined>;
+    touchApiKey(keyId: string): Promise<void>;
 };
+
+export type ApiKeyView = Omit<ApiKey, 'keyHash' | 'userId' | 'revokedAt'>;
 
 export type NotificationView = AppNotification & { hostname: string | null };
 
@@ -127,6 +134,26 @@ type PlanRow = {
     scans_per_month: number;
     scan_interval_days: number;
 };
+
+type ApiKeyRow = {
+    id: string;
+    name: string;
+    prefix: string;
+    scopes: string[];
+    last_used_at: string | Date | null;
+    created_at: string | Date;
+};
+
+function toApiKeyView(row: ApiKeyRow): ApiKeyView {
+    return {
+        id: row.id,
+        name: row.name,
+        prefix: row.prefix,
+        scopes: row.scopes,
+        lastUsedAt: iso(row.last_used_at),
+        createdAt: iso(row.created_at) ?? '',
+    };
+}
 
 function toPlan(row: PlanRow): Plan {
     return {
@@ -612,6 +639,43 @@ export function createPostgresRepo(db: DbClient): Repo {
                 [userId, planCode, providerRef, periodEnd],
             );
         },
+
+        async createApiKey(userId, name, prefix, keyHash, scopes = ['read']) {
+            const { rows } = await db.query<ApiKeyRow>(
+                `insert into api_keys (user_id, name, prefix, key_hash, scopes)
+                 values ($1, $2, $3, $4, $5::text[])
+                 returning id, name, prefix, scopes, last_used_at, created_at`,
+                [userId, name, prefix, keyHash, scopes],
+            );
+            return toApiKeyView(rows[0]);
+        },
+
+        async listApiKeys(userId) {
+            const { rows } = await db.query<ApiKeyRow>(
+                `select id, name, prefix, scopes, last_used_at, created_at
+                 from api_keys where user_id = $1 and revoked_at is null
+                 order by created_at desc`,
+                [userId],
+            );
+            return rows.map(toApiKeyView);
+        },
+
+        async revokeApiKey(userId, keyId) {
+            await db.query('update api_keys set revoked_at = now() where id = $1 and user_id = $2', [keyId, userId]);
+        },
+
+        async findApiKeyByHash(keyHash) {
+            const { rows } = await db.query<{ id: string; user_id: string; scopes: string[] }>(
+                'select id, user_id, scopes from api_keys where key_hash = $1 and revoked_at is null',
+                [keyHash],
+            );
+            const row = rows[0];
+            return row ? { id: row.id, userId: row.user_id, scopes: row.scopes } : undefined;
+        },
+
+        async touchApiKey(keyId) {
+            await db.query('update api_keys set last_used_at = now() where id = $1', [keyId]);
+        },
     };
 }
 
@@ -656,6 +720,11 @@ export function createMemoryRepo(store: {
     setSubscription: (userId: string, planCode: PlanCode, providerRef: string | null, periodEnd: string | null) => unknown;
     getMonthlyUsage: (userId: string, kind: 'scan' | 'api_call' | 'ai_call') => number;
     incrementMonthlyUsage: (userId: string, kind: 'scan' | 'api_call' | 'ai_call') => number;
+    createApiKey: (userId: string, name: string, prefix: string, keyHash: string, scopes?: string[]) => ApiKey;
+    listApiKeysForUser: (userId: string) => ApiKey[];
+    revokeApiKey: (userId: string, keyId: string) => void;
+    findApiKeyByHash: (hash: string) => ApiKey | undefined;
+    touchApiKey: (keyId: string) => void;
 }): Repo {
     return {
         createUser: async (email, hash) => store.createUser(email, hash),
@@ -749,6 +818,26 @@ export function createMemoryRepo(store: {
         incrementUsage: async (userId, kind) => store.incrementMonthlyUsage(userId, kind),
         activateSubscription: async (userId, planCode, providerRef, periodEnd) =>
             void store.setSubscription(userId, planCode, providerRef, periodEnd),
+        createApiKey: async (userId, name, prefix, keyHash, scopes) =>
+            keyView(store.createApiKey(userId, name, prefix, keyHash, scopes)),
+        listApiKeys: async (userId) => store.listApiKeysForUser(userId).map(keyView),
+        revokeApiKey: async (userId, keyId) => store.revokeApiKey(userId, keyId),
+        findApiKeyByHash: async (hash) => {
+            const key = store.findApiKeyByHash(hash);
+            return key ? { id: key.id, userId: key.userId, scopes: key.scopes } : undefined;
+        },
+        touchApiKey: async (keyId) => store.touchApiKey(keyId),
+    };
+}
+
+function keyView(key: ApiKey): ApiKeyView {
+    return {
+        id: key.id,
+        name: key.name,
+        prefix: key.prefix,
+        scopes: key.scopes,
+        lastUsedAt: key.lastUsedAt,
+        createdAt: key.createdAt,
     };
 }
 

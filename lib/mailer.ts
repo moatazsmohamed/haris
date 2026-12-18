@@ -67,3 +67,15 @@ ${link}
 لو مش إنت اللي طلبت، تجاهل الرسالة وكلمة السر القديمة هتفضل شغالة.`,
     };
 }
+
+export function alertMail(hostname: string, message: string): Pick<Mail, 'subject' | 'text'> {
+    const appUrl = (process.env.HARIS_APP_URL ?? 'http://localhost:3000').replace(/\/$/, '');
+    return {
+        subject: `تنبيه من حارس على ${hostname}`,
+        text: `${message}
+
+افتح لوحة التحكم عشان تشوف التفاصيل: ${appUrl}/dashboard
+
+إنت مشترك في تنبيهات الفحص المجدول. تقدر توقفها من إعدادات الموقع في الداتابيز (notify_score_drop).`,
+    };
+}

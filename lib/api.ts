@@ -94,9 +94,21 @@ export function enforceRateLimit(key: string, limit: number, windowMs: number): 
 export type AuthUser = { id: string; email: string; emailVerified: boolean };
 
 export async function currentUser(request: Request): Promise<AuthUser | null> {
+    const repo = await getRepo();
+
+    // مفتاح API (Bearer) بيشتغل زي الجلسة بالظبط، ومن غير كوكيز.
+    const bearer = request.headers.get('authorization')?.match(/^Bearer\s+(.+)$/i)?.[1]?.trim();
+    if (bearer) {
+        const key = await repo.findApiKeyByHash(sha256(bearer));
+        if (!key) return null;
+        const user = await repo.findUserById(key.userId);
+        if (!user) return null;
+        void repo.touchApiKey(key.id);
+        return { id: user.id, email: user.email, emailVerified: user.emailVerified };
+    }
+
     const token = readCookie(request.headers.get('cookie'), SESSION_COOKIE);
     if (!token) return null;
-    const repo = await getRepo();
     const user = await repo.findSessionUser(sha256(token));
     if (!user) return null;
     return { id: user.id, email: user.email, emailVerified: user.emailVerified };

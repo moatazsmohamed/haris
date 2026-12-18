@@ -203,3 +203,24 @@ test('التنبيهات بتتسجل وترجع مع اسم الموقع', asyn
     assert.equal(list[0].hostname, 'notify.example');
     assert.deepEqual(list[0].payload, { from: 80, to: 70 });
 });
+
+test('مفاتيح الـAPI: الإنشاء والقائمة والإلغاء والبحث بالـhash', async () => {
+    const user = await repo.createUser('apikey@example.com', 'hash');
+    const created = await repo.createApiKey(user.id, 'سكريبت المتابعة', 'abcd1234', 'hash-value', ['read']);
+    assert.ok(created.id);
+    assert.equal(created.prefix, 'abcd1234');
+    assert.equal('keyHash' in created, false, 'الـhash ما بيرجعش للواجهة');
+
+    const list = await repo.listApiKeys(user.id);
+    assert.equal(list.length, 1);
+    assert.equal(list[0].name, 'سكريبت المتابعة');
+
+    const found = await repo.findApiKeyByHash('hash-value');
+    assert.equal(found?.userId, user.id);
+    assert.deepEqual(found?.scopes, ['read']);
+
+    await repo.touchApiKey(created.id);
+    await repo.revokeApiKey(user.id, created.id);
+    assert.equal(await repo.findApiKeyByHash('hash-value'), undefined);
+    assert.equal((await repo.listApiKeys(user.id)).length, 0);
+});

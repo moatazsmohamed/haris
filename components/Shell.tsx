@@ -4,12 +4,13 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { BrandTile } from './Brand';
-import { IconGrid, IconKey, IconLogout, IconPlus } from './icons';
+import { IconGrid, IconKey, IconLogout, IconPlus, IconSettings } from './icons';
 
 const NAV = [
     { href: '/dashboard', label: 'لوحة التحكم', icon: IconGrid },
     { href: '/sites/new', label: 'إضافة موقع', icon: IconPlus },
     { href: '/billing', label: 'الباقات', icon: IconKey },
+    { href: '/settings', label: 'الإعدادات', icon: IconSettings },
 ];
 
 function LogoutButton() {

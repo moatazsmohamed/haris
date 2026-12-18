@@ -7,7 +7,7 @@
 <p align="center">
   <img alt="Next.js" src="https://img.shields.io/badge/Next.js-15-123D3A?style=flat-square" />
   <img alt="TypeScript" src="https://img.shields.io/badge/TypeScript-strict-16877D?style=flat-square" />
-  <img alt="Tests" src="https://img.shields.io/badge/tests-86%20passing-22C55E?style=flat-square" />
+  <img alt="Tests" src="https://img.shields.io/badge/tests-88%20passing-22C55E?style=flat-square" />
   <img alt="License" src="https://img.shields.io/badge/license-MIT-3B82F6?style=flat-square" />
 </p>
 
@@ -45,6 +45,8 @@
 - **فحص مجدول:** مسار `/api/v1/cron/scan` محمي بـ`CRON_SECRET` بيفحص المواقع اللي ميعادها جه، ويسجّل تنبيهات لو الدرجة نزلت أو فيه ثغرة حرجة جديدة.
 - **باقات وحصص:** حدود المواقع والفحوصات الشهرية حسب الباقة، صفحة `/billing`، وwebhook لـPaymob بيتحقق من التوقيع وبيفعّل الاشتراك.
 - **لوحة إدارة:** إحصائيات، قائمة منع النطاقات (بتأثر على الفحص والتكوين)، آخر الفحوصات، والمستخدمين.
+- **مفاتيح API:** إنشاء وإلغاء من `/settings`، المفتاح الكامل بيظهر مرة واحدة، والداتابيز فيها الـhash بس. المفتاح بيشتغل زي الجلسة في `Authorization: Bearer`.
+- **CI على GitHub Actions:** typecheck + tests + build على كل PR.
 - **حمايات في الكود مش في الكلام:** رفض الفحص قبل إثبات الملكية، منع SSRF وDNS rebinding، رفض المنصات المشتركة، فحص أصل الطلبات (CSRF)، سياسة CSP، وحدود طلبات صارمة.
 
 ## المعمارية
@@ -62,8 +64,9 @@ lib/plans.ts         الباقات وحدودها
 lib/paymob.ts        توقيع Paymob والتحقق منه
 lib/notifications.ts مقارنة الفحوصات وطلوع التنبيهات
 db/schema.sql        مخطط Postgres الكامل
-tests/               86 اختبار (node:test)
+tests/               88 اختبار (node:test)
 scripts/scan.mts     تشغيل فحص من التيرمنال
+.github/workflows/   CI: typecheck + tests + build
 ```
 
 `lib/scanner/rules.ts` هو مصدر الحقيقة الوحيد: كود الثغرة، شدتها، نقاطها، شرحها، وخطوات إصلاحها.
