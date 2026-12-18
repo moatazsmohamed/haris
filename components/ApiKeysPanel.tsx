@@ -62,7 +62,7 @@ export function ApiKeysPanel() {
     return (
         <div className="card">
             <div className="row-between" style={{ marginBottom: 8 }}>
-                <h3>مفاتيح الـAPI</h3>
+                <h2 className="h3">مفاتيح الـAPI</h2>
                 <span className="badge badge-neutral">{keys.length}</span>
             </div>
             <p className="muted small" style={{ marginBottom: 12 }}>

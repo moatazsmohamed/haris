@@ -94,7 +94,7 @@ export function Shell({
                 </div>
             </aside>
 
-            <div className="main" id="main">
+            <main className="main" id="main">
                 <div className="topbar">
                     <div style={{ minWidth: 0 }}>
                         <h1 className="page-title">{title}</h1>
@@ -107,7 +107,7 @@ export function Shell({
                     {action ? <div className="no-print">{action}</div> : null}
                 </div>
                 {children}
-            </div>
+            </main>
         </div>
     );
 }

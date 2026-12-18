@@ -70,7 +70,7 @@ export default async function DashboardPage() {
             {notifications.length ? (
                 <div className="card" style={{ marginBottom: '1rem' }}>
                     <div className="row-between" style={{ marginBottom: 8 }}>
-                        <h3>آخر التنبيهات</h3>
+                        <h2 className="h3">آخر التنبيهات</h2>
                         <span className="badge badge-neutral">{notifications.length}</span>
                     </div>
                     <div className="stack" style={{ gap: 6 }}>
@@ -146,9 +146,9 @@ export default async function DashboardPage() {
                     {sites.map((site) => (
                         <article key={site.id} className="card card-hover">
                             <div className="row-between" style={{ alignItems: 'center' }}>
-                                <h3 className="hostname" style={{ margin: 0 }}>
+                                <h2 className="h3 hostname" style={{ margin: 0 }}>
                                     {site.hostname}
-                                </h3>
+                                </h2>
                                 {site.status === 'verified' ? (
                                     <span className="badge badge-teal">الملكية متأكدة</span>
                                 ) : (

@@ -104,6 +104,11 @@ h3 {
     font-size: 1.125rem;
 }
 
+/* عنوان قسم بصري صغير بس من غير ما نكسر ترتيب العناوين */
+.h3 {
+    font-size: 1.125rem;
+}
+
 p {
     margin: 0;
 }
@@ -232,13 +237,13 @@ li {
 }
 
 .btn-primary {
-    background: var(--teal);
+    background: var(--teal-ink);
     color: #fff;
     box-shadow: var(--shadow-xs);
 }
 
 .btn-primary:hover {
-    background: var(--teal-ink);
+    background: var(--forest);
     box-shadow: var(--shadow-sm);
 }
 
@@ -387,27 +392,27 @@ li {
 
 .badge-critical {
     background: #f8e9e7;
-    color: var(--sev-critical);
+    color: #b91c1c;
 }
 
 .badge-high {
     background: #f9eee7;
-    color: var(--sev-high);
+    color: #b84a0b;
 }
 
 .badge-medium {
     background: #f8f1e2;
-    color: #9a6b1e;
+    color: #7c5314;
 }
 
 .badge-low {
     background: #eef0ef;
-    color: var(--sev-low);
+    color: #4f5a58;
 }
 
 .badge-info {
     background: #f1f3f2;
-    color: var(--sev-info);
+    color: #5f6a68;
 }
 
 .severity-dot {
@@ -745,7 +750,7 @@ li {
     align-items: center;
     gap: 4px;
     cursor: pointer;
-    padding: 0.2rem 0.3rem;
+    padding: 0.35rem 0.45rem;
     border-radius: 6px;
     flex: none;
 }
@@ -1442,7 +1447,7 @@ li {
     }
 }
 
-.footer h4 {
+.footer h3 {
     font-size: 0.8125rem;
     color: var(--forest);
     margin-bottom: 0.6rem;
@@ -1566,6 +1571,19 @@ li {
     flex: none;
 }
 
+.auth-card p a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
+.auth-card .row-between a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 24px;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+}
+
 .form-error {
     display: flex;
     align-items: flex-start;
@@ -1631,6 +1649,13 @@ li {
     width: 100%;
     border-collapse: collapse;
     font-size: 0.875rem;
+}
+
+.table-wrap {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin-inline: -0.25rem;
+    padding-inline: 0.25rem;
 }
 
 .table th {

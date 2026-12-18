@@ -419,7 +419,7 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
                 <div className="card fade-in">
                     <div className="row" style={{ gap: 10, color: 'var(--teal-ink)' }}>
                         <IconCheckCircle size={22} />
-                        <h3 style={{ color: 'inherit' }}>الملكية اتأكدت</h3>
+                        <h2 className="h3" style={{ color: 'inherit' }}>الملكية اتأكدت</h2>
                     </div>
                     <p className="small muted" style={{ marginTop: 6 }}>
                         {host} بقى جاهز للفحص. الفحص بياخد من ثواني لدقيقة حسب سرعة الموقع.

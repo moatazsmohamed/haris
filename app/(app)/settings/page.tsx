@@ -11,7 +11,7 @@ export default async function SettingsPage() {
         <Shell title="الإعدادات" subtitle="حسابك ومفاتيح الـAPI" user={user}>
             <div className="grid grid-2" style={{ alignItems: 'start' }}>
                 <div className="card">
-                    <h3 style={{ marginBottom: 12 }}>الحساب</h3>
+                    <h2 className="h3" style={{ marginBottom: 12 }}>الحساب</h2>
                     <div className="stack" style={{ gap: 10 }}>
                         <div className="row-between small">
                             <span className="muted">الإيميل</span>

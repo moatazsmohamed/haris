@@ -90,7 +90,7 @@ export default async function AdminPage() {
 
             <div className="grid grid-2" style={{ alignItems: 'start' }}>
                 <div className="card">
-                    <h3 style={{ marginBottom: 12 }}>قائمة منع النطاقات</h3>
+                    <h2 className="h3" style={{ marginBottom: 12 }}>قائمة منع النطاقات</h2>
                     <form action={addBlockedDomainAction} className="row" style={{ gap: 8, marginBottom: 12 }}>
                         <input
                             className="input"
@@ -141,8 +141,9 @@ export default async function AdminPage() {
                 </div>
 
                 <div className="card">
-                    <h3 style={{ marginBottom: 12 }}>آخر الفحوصات</h3>
+                    <h2 className="h3" style={{ marginBottom: 12 }}>آخر الفحوصات</h2>
                     {recent.length ? (
+                        <div className="table-wrap">
                         <table className="table">
                             <thead>
                                 <tr>
@@ -171,6 +172,7 @@ export default async function AdminPage() {
                                 ))}
                             </tbody>
                         </table>
+                        </div>
                     ) : (
                         <p className="small muted">مفيش فحوصات لسه.</p>
                     )}
@@ -178,8 +180,9 @@ export default async function AdminPage() {
             </div>
 
             <div className="card" style={{ marginTop: '1rem' }}>
-                <h3 style={{ marginBottom: 12 }}>المستخدمين</h3>
+                <h2 className="h3" style={{ marginBottom: 12 }}>المستخدمين</h2>
                 {users.length ? (
+                    <div className="table-wrap">
                     <table className="table">
                         <thead>
                             <tr>
@@ -212,6 +215,7 @@ export default async function AdminPage() {
                             ))}
                         </tbody>
                     </table>
+                    </div>
                 ) : (
                     <p className="small muted">مفيش مستخدمين لسه.</p>
                 )}

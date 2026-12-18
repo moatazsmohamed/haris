@@ -131,7 +131,7 @@ export default async function SitePage({
 
             <div className="grid grid-2">
                 <div className="card">
-                    <h3 style={{ marginBottom: 14 }}>تفصيل الفئات</h3>
+                    <h2 className="h3" style={{ marginBottom: 14 }}>تفصيل الفئات</h2>
                     {scan ? (
                         <CategoryBars categories={scan.categories} />
                     ) : (
@@ -141,7 +141,7 @@ export default async function SitePage({
 
                 <div className="card">
                     <div className="row-between" style={{ marginBottom: 10 }}>
-                        <h3>تاريخ الدرجات</h3>
+                        <h2 className="h3">تاريخ الدرجات</h2>
                         <span className="badge badge-neutral">{history.length} فحوصات</span>
                     </div>
                     {history.length ? (
@@ -212,7 +212,7 @@ export default async function SitePage({
 
             <div className="card" style={{ marginTop: '1rem' }}>
                 <div className="row-between" style={{ marginBottom: 6 }}>
-                    <h3>النتائج</h3>
+                    <h2 className="h3">النتائج</h2>
                     <span className="badge badge-neutral num">{scan?.findings.length ?? 0}</span>
                 </div>
                 {scan ? (

@@ -45,7 +45,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
 
             <div className="card" style={{ marginBottom: '1rem' }}>
                 <div className="row-between" style={{ marginBottom: 12 }}>
-                    <h3>الباقة الحالية: {plan.nameAr}</h3>
+                    <h2 className="h3">الباقة الحالية: {plan.nameAr}</h2>
                     <span className="badge badge-teal">
                         {plan.priceEgp === 0 ? 'مجانية' : `${plan.priceEgp} ج.م`}
                     </span>
@@ -94,7 +94,7 @@ export default async function BillingPage({ searchParams }: { searchParams: Prom
                     return (
                         <article key={item.code} className={`card price-card ${featured ? 'price-card-featured' : ''}`}>
                             <div className="row-between">
-                                <h3>{item.nameAr}</h3>
+                                <h2 className="h3">{item.nameAr}</h2>
                                 {current ? (
                                     <span className="badge badge-teal">باقتك الحالية</span>
                                 ) : item.code === 'monthly' ? (

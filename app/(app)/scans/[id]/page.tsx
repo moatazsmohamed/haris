@@ -83,7 +83,7 @@ function ScoreCard({ scan }: { scan: ScanResult }) {
 function CategoriesCard({ scan }: { scan: ScanResult }) {
     return (
         <div className="card" style={{ marginBottom: '1rem' }}>
-            <h3 style={{ marginBottom: 14 }}>الفئات</h3>
+            <h2 className="h3" style={{ marginBottom: 14 }}>الفئات</h2>
             <CategoryBars categories={scan.categories} />
             <hr className="divider" />
             <p className="tiny muted">
@@ -98,7 +98,7 @@ function FindingsCard({ scan }: { scan: ScanResult }) {
     return (
         <div className="card">
             <div className="row-between" style={{ marginBottom: 6 }}>
-                <h3>النتائج</h3>
+                <h2 className="h3">النتائج</h2>
                 <span className="badge badge-neutral num">{scan.findings.length}</span>
             </div>
             <FindingsList findings={scan.findings} />

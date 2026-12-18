@@ -498,7 +498,7 @@ export default function LandingPage() {
                             </p>
                         </div>
                         <div>
-                            <h4>المنتج</h4>
+                            <h3>المنتج</h3>
                             <ul>
                                 <li>
                                     <a href="#how">كيف بيشتغل</a>
@@ -515,7 +515,7 @@ export default function LandingPage() {
                             </ul>
                         </div>
                         <div>
-                            <h4>المساحة</h4>
+                            <h3>المساحة</h3>
                             <ul>
                                 <li>
                                     <Link href="/dashboard">لوحة التحكم</Link>
@@ -532,7 +532,7 @@ export default function LandingPage() {
                             </ul>
                         </div>
                         <div>
-                            <h4>القواعد</h4>
+                            <h3>القواعد</h3>
                             <ul>
                                 <li>فحص سطحي، مش شهادة أمان</li>
                                 <li>مفيش فحص بدون إثبات ملكية</li>

@@ -12,6 +12,7 @@ export function CategoryBars({ categories }: { categories: CategoryScore[] }) {
                 const percent = category.max === 0 ? 0 : Math.round((category.awarded / category.max) * 100);
                 const tone =
                     percent >= 90 ? 'var(--grade-a)' : percent >= 60 ? 'var(--grade-c)' : 'var(--grade-f)';
+                const textTone = percent >= 90 ? '#15803d' : percent >= 60 ? '#9a6b1e' : '#b91c1c';
                 return (
                     <div key={category.category}>
                         <div className="row-between" style={{ marginBottom: 6 }}>
@@ -25,7 +26,7 @@ export function CategoryBars({ categories }: { categories: CategoryScore[] }) {
                                 {category.status === 'error' ? (
                                     <span className="badge badge-medium">خطأ</span>
                                 ) : (
-                                    <span className="num tiny" style={{ color: tone, fontWeight: 600 }}>
+                                    <span className="num tiny" style={{ color: textTone, fontWeight: 600 }}>
                                         {percent}%
                                     </span>
                                 )}
