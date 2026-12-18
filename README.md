@@ -19,6 +19,20 @@
 
 > فحص سطحي، مش اختبار اختراق. ومفيش فحص لأي موقع قبل ما صاحبه يثبت ملكيته.
 
+## لقطات
+
+**الصفحة الرئيسية (ديسكتوب)**
+
+<img src="docs/screenshots/home-desktop.png" alt="الصفحة الرئيسية" width="900" />
+
+| لوحة التحكم | التقرير |
+| --- | --- |
+| <img src="docs/screenshots/dashboard.png" alt="لوحة التحكم" width="440" /> | <img src="docs/screenshots/report.png" alt="التقرير" width="440" /> |
+
+| إضافة موقع وإثبات الملكية | الموبايل: الرئيسية والتقرير |
+| --- | --- |
+| <img src="docs/screenshots/add-site.png" alt="إضافة موقع" width="440" /> | <img src="docs/screenshots/home-mobile.png" alt="الرئيسية على الموبايل" width="200" /> <img src="docs/screenshots/report-mobile.png" alt="التقرير على الموبايل" width="200" /> |
+
 ## الميزات الحالية
 
 - **خمس فئات فحص، ١٠٠ نقطة:** الشهادة والتشفير (٢٥)، هيدرز الأمان (٣٠)، الكوكيز (٢٠)، الإصدارات المكشوفة (١٥)، البريد والـDNS (١٠)، بالإضافة لفحص تحويل https.
