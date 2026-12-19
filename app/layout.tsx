@@ -21,7 +21,26 @@ export const metadata: Metadata = {
     description:
         'حارس بيفحص موقعك بعد ما تثبت ملكيته، وبيطلع تقرير عربي بدرجة من ١٠٠ وشرح لكل نقطة وخطوات إصلاح.',
     applicationName: 'حارس',
-    openGraph: { title: 'حارس — فحص أمان المواقع بالعربي', locale: 'ar_EG', type: 'website' },
+    openGraph: {
+        title: 'حارس — فحص أمان المواقع بالعربي',
+        locale: 'ar_EG',
+        type: 'website',
+        images: [
+            {
+                url: '/brand/haris-og.jpg',
+                width: 1280,
+                height: 668,
+                alt: 'حارس — فحص أمان المواقع بالعربي',
+            },
+        ],
+    },
+    twitter: {
+        card: 'summary_large_image',
+        title: 'حارس — فحص أمان المواقع بالعربي',
+        description:
+            'حارس بيفحص موقعك بعد ما تثبت ملكيته، وبيطلع تقرير عربي بدرجة من ١٠٠ وشرح لكل نقطة وخطوات إصلاح.',
+        images: ['/brand/haris-og.jpg'],
+    },
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
