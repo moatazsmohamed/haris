@@ -24,8 +24,7 @@ export function clientFromPglite(pglite: PgliteLike): DbClient {
 
 async function neonClient(connectionString: string): Promise<DbClient> {
     // الحزمة بتتحمّل وقت التشغيل بس، عشان البيئة المحلية تفضل من غير أي اعتماد على الشبكة.
-    const specifier = '@neondatabase/serverless';
-    const mod = (await import(specifier)) as {
+    const mod = (await import('@neondatabase/serverless')) as {
         Client: new (config: { connectionString: string }) => {
             connect(): Promise<void>;
             query<T>(sql: string, params?: unknown[]): Promise<{ rows: T[] }>;
