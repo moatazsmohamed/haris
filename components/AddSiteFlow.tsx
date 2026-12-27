@@ -49,7 +49,7 @@ function errorText(data: unknown): string | null {
 
 const METHODS: { id: Method; label: string; icon: typeof IconGlobe }[] = [
     { id: 'dns_txt', label: 'سجل TXT', icon: IconGlobe },
-    { id: 'html_file', label: 'ملف HTML', icon: IconFileText },
+    { id: 'html_file', label: 'ملف نصي', icon: IconFileText },
     { id: 'meta_tag', label: 'وسم meta', icon: IconKey },
 ];
 
@@ -139,7 +139,7 @@ export function AddSiteFlow({
 
     // A pending site can be resumed with the proof already published by its owner.
     // Never regenerate the one-time token on page load or duplicate registration.
-    const useSite = (nextSite: SiteSummary, newToken: string | null = null) => {
+    const applySiteSummary = (nextSite: SiteSummary, newToken: string | null = null) => {
         setSite(nextSite);
         setInput(nextSite.hostname);
         setToken(newToken);
@@ -170,7 +170,7 @@ export function AddSiteFlow({
                 const list = await api<{ sites: PublicSite[] }>('/api/v1/sites');
                 const existing = list.data?.sites.find((item) => item.hostname === check.host);
                 if (existing) {
-                    useSite(existing);
+                    applySiteSummary(existing);
                     return;
                 }
                 setError('الموقع ده مضاف عندك قبل كده. افتحه من لوحة التحكم وكمل التحقق.');
@@ -182,7 +182,7 @@ export function AddSiteFlow({
                     : errorText(response.data) ?? 'حصلت مشكلة، جرب تاني.');
                 return;
             }
-            useSite(response.data.site, response.data.verification.token);
+            applySiteSummary(response.data.site, response.data.verification.token);
         } finally {
             setBusy(null);
         }
@@ -203,7 +203,7 @@ export function AddSiteFlow({
                 setVerifyMessage(failure.message);
                 return;
             }
-            useSite(response.data.site);
+            applySiteSummary(response.data.site);
         } finally {
             setBusy(null);
         }
@@ -223,7 +223,7 @@ export function AddSiteFlow({
                 const list = await api<{ sites: PublicSite[] }>('/api/v1/sites');
                 const current = list.data?.sites.find((item) => item.id === site.id);
                 if (current?.status === 'verified') {
-                    useSite(current);
+                    applySiteSummary(current);
                     return;
                 }
             }
