@@ -35,6 +35,7 @@ const child = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 's
         NODE_ENV: 'production',
         NEXT_TELEMETRY_DISABLED: '1',
         HARIS_MAIL_QUIET: '1',
+        HARIS_ADMIN_EMAILS: 'smoke-admin@example.com',
         HARIS_APP_URL: base,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -135,6 +136,27 @@ try {
     assert.equal(after.status, 200);
     assert.equal((await after.json()).sites.length, 1);
 
+    // Existing admin boundary protects the aggregate panel; an owner must not see it.
+    const ownerAdmin = await request('/admin', { headers: cookieHeader });
+    assert.doesNotMatch(await ownerAdmin.text(), /aria-label="تفعيل الحسابات الجديدة"/);
+    const adminCredentials = { email: 'smoke-admin@example.com', password: 'local-smoke-password' };
+    const adminSignup = await post('/api/v1/auth/signup', adminCredentials);
+    assert.equal(adminSignup.status, 201);
+    await adminSignup.arrayBuffer();
+    const adminLogin = await post('/api/v1/auth/login', adminCredentials);
+    assert.equal(adminLogin.status, 200);
+    const adminCookie = adminLogin.headers.get('set-cookie')?.split(';')[0];
+    assert.match(adminCookie ?? '', /^haris_session=/);
+    await adminLogin.arrayBuffer();
+    const adminPage = await request('/admin', { headers: { cookie: adminCookie } });
+    assert.equal(adminPage.status, 200);
+    const panel = (await adminPage.text()).match(/<section[^>]*aria-label="تفعيل الحسابات الجديدة"[^>]*>[\s\S]*?<\/section>/)?.[0];
+    assert.ok(panel, 'admin activation panel rendered');
+    assert.match(panel, /رحلة التفعيل خلال آخر ٣٠ يوم/);
+    // No individual identifiers in the aggregate panel itself. The existing,
+    // separate admin operational tables are outside this panel.
+    assert.doesNotMatch(panel, /smoke@example\.com|smoke-admin@example\.com|>example\.com</);
+
     await measure('/', 200);
     await measure('/login', 200);
     await measure('/api/v1/me', 200, cookieHeader);
@@ -146,7 +168,7 @@ try {
     assert.equal(loggedOut.status, 401);
     await loggedOut.arrayBuffer();
 
-    console.log('Local smoke workflow passed (signup, login, site registration, logout).');
+    console.log('Local smoke workflow passed (signup, login, site registration, admin-only aggregate, logout).');
     console.log(JSON.stringify({ environment: 'local production build; sequential, warm HTTP requests', timings }, null, 2));
 } catch (error) {
     if (logs) console.error(logs);
