@@ -1,5 +1,6 @@
 export function Brand({ height = 30 }: { height?: number }) {
     return (
+        // eslint-disable-next-line @next/next/no-img-element -- local brand artwork with intentional intrinsic sizing.
         <img
             src="/brand/haris-horizontal.png"
             alt="حارس"
@@ -11,6 +12,7 @@ export function Brand({ height = 30 }: { height?: number }) {
 
 export function BrandTile({ size = 30 }: { size?: number }) {
     return (
+        // eslint-disable-next-line @next/next/no-img-element -- local brand artwork with intentional intrinsic sizing.
         <img
             src="/brand/haris-app-icon.png"
             alt=""

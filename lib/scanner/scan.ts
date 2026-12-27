@@ -232,7 +232,7 @@ export async function scanSite(input: string, options: ScanOptions = {}): Promis
     try {
         page = await fetchPage(host, userAgent, timeoutMs);
         requestCount += page.requests;
-    } catch (error) {
+    } catch {
         categories.push({ category: 'headers', status: 'error', awarded: 0, max: 30 });
         categories.push({ category: 'cookies', status: 'error', awarded: 0, max: 20 });
         categories.push({ category: 'versions', status: 'error', awarded: 0, max: 15 });

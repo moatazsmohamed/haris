@@ -1,0 +1,161 @@
+/**
+ * Local-only production-build smoke test and latency baseline.
+ * No scans, external websites, real credentials, email delivery or payment calls.
+ */
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import { createRequire } from 'node:module';
+import { performance } from 'node:perf_hooks';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const require = createRequire(import.meta.url);
+const host = '127.0.0.1';
+const appEnvFiles = ['.env', '.env.local', '.env.production', '.env.production.local'];
+if (appEnvFiles.some((name) => existsSync(name))) {
+    throw new Error('Run smoke tests from an isolated checkout without environment files.');
+}
+if (!existsSync('.next/BUILD_ID')) {
+    throw new Error('Run npm run build first.');
+}
+
+const reservation = createServer();
+await new Promise((resolve, reject) => {
+    reservation.once('error', reject);
+    reservation.listen(0, host, resolve);
+});
+const port = reservation.address().port;
+await new Promise((resolve, reject) => reservation.close((error) => error ? reject(error) : resolve()));
+const base = 'http://' + host + ':' + port;
+const child = spawn(process.execPath, [require.resolve('next/dist/bin/next'), 'start', '--hostname', host, '--port', String(port)], {
+    env: {
+        PATH: process.env.PATH ?? '',
+        HOME: process.env.HOME ?? '',
+        NODE_ENV: 'production',
+        NEXT_TELEMETRY_DISABLED: '1',
+        HARIS_MAIL_QUIET: '1',
+        HARIS_APP_URL: base,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+});
+let logs = '';
+child.stdout.on('data', (chunk) => { logs = (logs + chunk).slice(-6000); });
+child.stderr.on('data', (chunk) => { logs = (logs + chunk).slice(-6000); });
+
+async function request(path, options = {}) {
+    assert.ok(path.startsWith('/') && !path.startsWith('//'), 'relative local path required');
+    return fetch(new URL(path, base), {
+        ...options,
+        redirect: 'manual',
+        signal: AbortSignal.timeout(5000),
+    });
+}
+
+async function post(path, body, cookie) {
+    return request(path, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+        body: JSON.stringify(body),
+    });
+}
+
+async function ready() {
+    for (let attempt = 0; attempt < 60; attempt++) {
+        if (child.exitCode !== null || child.signalCode !== null) throw new Error('Next start exited before readiness.');
+        try {
+            const response = await request('/');
+            await response.arrayBuffer();
+            if (response.ok) return;
+        } catch { /* wait for listener */ }
+        await delay(250);
+    }
+    throw new Error('Next server did not become ready.');
+}
+
+const timings = {};
+async function measure(path, status, headers = {}) {
+    const samples = [];
+    for (let index = 0; index < 13; index++) {
+        const start = performance.now();
+        const response = await request(path, { headers });
+        assert.equal(response.status, status, path);
+        await response.arrayBuffer();
+        if (index > 0) samples.push(performance.now() - start);
+    }
+    samples.sort((a, b) => a - b);
+    timings[path] = {
+        requests: samples.length,
+        p50_ms: Math.round(samples[Math.ceil(samples.length * .5) - 1] * 10) / 10,
+        p95_ms: Math.round(samples[Math.ceil(samples.length * .95) - 1] * 10) / 10,
+    };
+}
+
+try {
+    await ready();
+    const home = await request('/');
+    assert.equal(home.status, 200);
+    assert.match(await home.text(), /lang="ar"[^>]*dir="rtl"/);
+    const loginPage = await request('/login');
+    assert.equal(loginPage.status, 200);
+    await loginPage.arrayBuffer();
+
+    const before = await request('/api/v1/me');
+    assert.equal(before.status, 401);
+    await before.arrayBuffer();
+
+    const credentials = { email: 'smoke@example.com', password: 'local-smoke-password' };
+    const signup = await post('/api/v1/auth/signup', credentials);
+    assert.equal(signup.status, 201);
+    assert.equal((await signup.json()).user.email, credentials.email);
+
+    const login = await post('/api/v1/auth/login', credentials);
+    assert.equal(login.status, 200);
+    const cookie = login.headers.get('set-cookie')?.split(';')[0];
+    assert.match(cookie ?? '', /^haris_session=/);
+    await login.arrayBuffer();
+
+    const cookieHeader = { cookie };
+    const me = await request('/api/v1/me', { headers: cookieHeader });
+    assert.equal(me.status, 200);
+    assert.equal((await me.json()).user.email, credentials.email);
+
+    const list = await request('/api/v1/sites', { headers: cookieHeader });
+    assert.equal(list.status, 200);
+    assert.deepEqual((await list.json()).sites, []);
+
+    // Register test data only; no ownership verification or outbound scan.
+    const added = await post('/api/v1/sites', { hostname: 'example.com' }, cookie);
+    assert.equal(added.status, 201);
+    const registered = await added.json();
+    assert.equal(registered.site.status, 'pending_verification');
+    assert.equal(registered.site.hostname, 'example.com');
+
+    const after = await request('/api/v1/sites', { headers: cookieHeader });
+    assert.equal(after.status, 200);
+    assert.equal((await after.json()).sites.length, 1);
+
+    await measure('/', 200);
+    await measure('/login', 200);
+    await measure('/api/v1/me', 200, cookieHeader);
+
+    const logout = await post('/api/v1/auth/logout', {}, cookie);
+    assert.equal(logout.status, 200);
+    await logout.arrayBuffer();
+    const loggedOut = await request('/api/v1/me', { headers: cookieHeader });
+    assert.equal(loggedOut.status, 401);
+    await loggedOut.arrayBuffer();
+
+    console.log('Local smoke workflow passed (signup, login, site registration, logout).');
+    console.log(JSON.stringify({ environment: 'local production build; sequential, warm HTTP requests', timings }, null, 2));
+} catch (error) {
+    if (logs) console.error(logs);
+    throw error;
+} finally {
+    child.kill('SIGTERM');
+    const stopped = await Promise.race([
+        new Promise((resolve) => child.once('exit', () => resolve(true))),
+        delay(3000, false),
+    ]);
+    if (!stopped && child.exitCode === null) child.kill('SIGKILL');
+}

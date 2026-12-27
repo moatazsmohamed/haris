@@ -45,7 +45,8 @@ test('HSTS من غير includeSubDomains بتاخد 4 من 6', () => {
 });
 
 test('frame-ancestors في CSP بتغني عن X-Frame-Options', () => {
-    const { 'x-frame-options': _omit, ...rest } = GOOD_HEADERS;
+    const rest: Record<string, string> = { ...GOOD_HEADERS };
+    delete rest['x-frame-options'];
     const result = analyzeHeaders(rest);
     assert.equal(result.awarded, 30);
 });

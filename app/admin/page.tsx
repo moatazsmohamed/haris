@@ -8,7 +8,6 @@ import {
     IconAlert,
     IconCheckCircle,
     IconGlobe,
-    IconGrid,
     IconPlus,
     IconShield,
     IconUser,
