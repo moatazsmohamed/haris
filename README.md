@@ -11,6 +11,21 @@
   <img alt="License" src="https://img.shields.io/badge/license-MIT-3B82F6?style=flat-square" />
 </p>
 
+
+> **افهم الإعدادات الظاهرة لموقعك، وبعدها تعرف تبدأ الإصلاح منين.**
+
+`Next.js 15 · TypeScript · React · PostgreSQL · PGlite`
+
+- إثبات ملكية النطاق أولًا، ثم تقرير عربي بنقاط وأدلة وخطوات إصلاح.
+- واجهة RTL لرحلة إضافة الموقع، التحقق، التقارير والباقات.
+- بوابة CI تشمل lint وtypecheck والاختبارات وبناء الإنتاج وsmoke محلي.
+
+**الهوية:** Forest Teal `#123D3A` · Trust Teal `#16877D` · Ivory `#F7F6F1`
+
+**النطاق:** تطبيق فحص سطحي؛ ليس اختبار اختراق ولا شهادة أمان. التحقق من حالة النشر خارج هذه المراجعة.
+
+[الهوية البصرية](docs/brand/haris-identity.png) · [التشغيل والجودة](docs/OPERATIONS.md)
+
 ---
 
 صاحب متجر أو شركة صغيرة عنده موقع، ومش عارف إذا كانت شهادة الأمان شغالة صح، ولا الهيدرز ناقصة، ولا فيه نسخة قديمة مكشوفة. الأدوات العالمية بتطلع تقارير إنجليزي بمئات السطور.
@@ -148,3 +163,7 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<app>/api/v1/cron/s
 ## الترخيص
 
 [MIT](LICENSE)
+
+## Responsible review
+
+Start with [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md), then run the existing typecheck, tests and build. Use only local fixtures or websites you own or are authorized to assess. A surface-level finding is not a penetration-test result. Check [Actions](https://github.com/moatazsmohamed/haris/actions) for actual workflow evidence.
