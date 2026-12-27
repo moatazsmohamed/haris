@@ -91,6 +91,8 @@ export interface ApiSite {
     nextScanAt?: string | null;
     findingsCount?: number;
     history?: { score: number; grade: Grade; at: string }[];
+    /** In-memory development only; production reports are already stored in scans/checks/findings. */
+    reports?: { id: string; result: ScanResult }[];
     score: number | null;
     grade: Grade | null;
     scan: ScanResult | null;
@@ -284,6 +286,9 @@ export function markSiteVerified(site: ApiSite, method?: ApiSite['verificationMe
 }
 
 export function saveApiScan(site: ApiSite, result: ScanResult): void {
+    if (result.status !== 'failed' && result.finishedAt) {
+        site.reports = [...(site.reports ?? []), { id: globalThis.crypto.randomUUID(), result: structuredClone(result) }].slice(-50);
+    }
     site.scan = result;
     site.score = result.score;
     site.grade = result.grade;

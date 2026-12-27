@@ -5,6 +5,7 @@ import type { Category, CheckStatus, Grade, ScanResult, ScanStatus, Severity } f
 import type { VerifyMethod } from './verify';
 import { PLANS, type Plan, type PlanCode } from './plans';
 import { activationFromMemory, type ActivationMetrics, type ActivationWindow } from './activation';
+import { isReportId, reportLimit, reportSummaries, type StoredReport, type StoredReportSummary } from './report-history';
 
 /**
  * مستودع واحد بواجهة واحدة، وله تنفيذين: ذاكرة (للتطوير) وPostgres (للإنتاج والاختبارات).
@@ -34,6 +35,8 @@ export type Repo = {
     recordVerification(siteId: string, method: VerifyMethod, status: 'pass' | 'fail', evidence: Record<string, unknown>): Promise<void>;
     saveScan(siteId: string, result: ScanResult): Promise<void>;
     getLatestScan(userId: string, siteId: string): Promise<ScanResult | undefined>;
+    listStoredReports(userId: string, siteId: string, limit?: number): Promise<StoredReportSummary[]>;
+    getStoredReport(userId: string, siteId: string, reportId: string): Promise<StoredReport | undefined>;
     listScanHistory(userId: string, siteId: string, limit?: number): Promise<ScanHistoryPoint[]>;
     listDueSites(nowIso: string, limit: number): Promise<ApiSite[]>;
     createNotification(userId: string, siteId: string | null, kind: NotificationKind, payload: Record<string, unknown>): Promise<void>;
@@ -219,6 +222,41 @@ const SITE_SELECT = `
     from sites s`;
 
 export function createPostgresRepo(db: DbClient): Repo {
+    async function materializeReport(scan: ScanRow): Promise<ScanResult> {
+        const checks = await db.query<CheckRow>('select * from scan_checks where scan_id = $1', [scan.id]);
+        const findings = await db.query<FindingRow>('select * from findings where scan_id = $1 order by code', [scan.id]);
+
+        const categories = checks.rows.map((check) => ({
+            category: check.category as Category,
+            status: check.status,
+            awarded: check.score_awarded,
+            max: check.score_max,
+        }));
+        const measured = categories.filter((item) => item.status !== 'error' && item.status !== 'skipped');
+
+        return {
+            host: scan.hostname,
+            status: scan.status === 'succeeded' ? 'succeeded' : 'partial',
+            startedAt: iso(scan.started_at) ?? '',
+            finishedAt: iso(scan.finished_at) ?? '',
+            durationMs: scan.duration_ms ?? 0,
+            requestCount: scan.request_count ?? 0,
+            categories,
+            findings: findings.rows.map((row) => ({
+                code: row.code,
+                category: row.category as Category,
+                severity: row.severity,
+                title: row.title_ar,
+                detail: row.detail ?? {},
+                evidence: row.evidence ?? {},
+            })),
+            score: scan.score,
+            grade: scan.grade,
+            cappedBy: scan.capped_by,
+            provisional: measured.length < 4,
+        };
+    }
+
     return {
         async createUser(email, passwordHash) {
             const { rows } = await db.query<UserRow>(
@@ -417,51 +455,47 @@ export function createPostgresRepo(db: DbClient): Repo {
                  join sites s on s.id = sc.site_id
                  where sc.site_id = $1 and s.user_id = $2 and s.deleted_at is null
                    and sc.status in ('succeeded', 'partial')
-                 order by sc.finished_at desc nulls last limit 1`,
+                 order by sc.finished_at desc nulls last, sc.created_at desc, sc.id desc limit 1`,
                 [siteId, userId],
             );
-            const scan = rows[0];
-            if (!scan) return undefined;
+            return rows[0] ? materializeReport(rows[0]) : undefined;
+        },
 
-            const checks = await db.query<CheckRow>('select * from scan_checks where scan_id = $1', [scan.id]);
-            const findings = await db.query<FindingRow>('select * from findings where scan_id = $1 order by code', [scan.id]);
-
-            const categories = checks.rows.map((check) => ({
-                category: check.category as Category,
-                status: check.status,
-                awarded: check.score_awarded,
-                max: check.score_max,
+        async listStoredReports(userId, siteId, limit = 24) {
+            const { rows } = await db.query<{
+                id: string; status: 'succeeded' | 'partial'; finished_at: string | Date;
+                score: number | null; grade: Grade | null;
+            }>(
+                `select sc.id, sc.status, sc.finished_at, sc.score, sc.grade
+                 from scans sc join sites s on s.id = sc.site_id
+                 where sc.site_id = $1 and s.user_id = $2 and s.deleted_at is null
+                   and sc.status in ('succeeded', 'partial') and sc.finished_at is not null
+                 order by sc.finished_at desc, sc.created_at desc, sc.id desc limit $3`,
+                [siteId, userId, reportLimit(limit)],
+            );
+            return rows.map((row) => ({
+                id: row.id, status: row.status, finishedAt: iso(row.finished_at) ?? '',
+                score: row.score, grade: row.grade,
             }));
-            const measured = categories.filter((item) => item.status !== 'error' && item.status !== 'skipped');
+        },
 
-            return {
-                host: scan.hostname,
-                status: scan.status === 'succeeded' ? 'succeeded' : 'partial',
-                startedAt: iso(scan.started_at) ?? '',
-                finishedAt: iso(scan.finished_at) ?? '',
-                durationMs: scan.duration_ms ?? 0,
-                requestCount: scan.request_count ?? 0,
-                categories,
-                findings: findings.rows.map((row) => ({
-                    code: row.code,
-                    category: row.category as Category,
-                    severity: row.severity,
-                    title: row.title_ar,
-                    detail: row.detail ?? {},
-                    evidence: row.evidence ?? {},
-                })),
-                score: scan.score,
-                grade: scan.grade,
-                cappedBy: scan.capped_by,
-                provisional: measured.length < 4,
-            };
+        async getStoredReport(userId, siteId, reportId) {
+            if (!isReportId(reportId)) return undefined;
+            const { rows } = await db.query<ScanRow>(
+                `select sc.*, s.hostname from scans sc join sites s on s.id = sc.site_id
+                 where sc.id = $1 and sc.site_id = $2 and s.user_id = $3 and s.deleted_at is null
+                   and sc.status in ('succeeded', 'partial') and sc.finished_at is not null`,
+                [reportId, siteId, userId],
+            );
+            const row = rows[0];
+            return row ? { id: row.id, result: await materializeReport(row) } : undefined;
         },
 
         async listScanHistory(userId, siteId, limit = 12) {
             const { rows } = await db.query<{ score: number; grade: Grade; finished_at: string | Date }>(
                 `select sc.score, sc.grade, sc.finished_at from scans sc
                  join sites s on s.id = sc.site_id
-                 where sc.site_id = $1 and s.user_id = $2 and sc.score is not null and sc.grade is not null
+                 where sc.site_id = $1 and s.user_id = $2 and s.deleted_at is null and sc.score is not null and sc.grade is not null
                  order by sc.finished_at desc limit $3`,
                 [siteId, userId, limit],
             );
@@ -808,12 +842,22 @@ export function createMemoryRepo(store: {
             const site = store.findAnySite(siteId);
             if (site) store.saveApiScan(site, result);
         },
-        getLatestScan: async (_userId, siteId) => {
-            const site = store.findAnySite(siteId);
-            return site?.scan ?? undefined;
+        getLatestScan: async (userId, siteId) => {
+            const site = store.getSiteForUser(userId, siteId);
+            const latest = reportSummaries(site?.reports ?? [], 1)[0];
+            if (latest) return site?.reports?.find((report) => report.id === latest.id)?.result;
+            return site?.scan?.status !== 'failed' ? site?.scan ?? undefined : undefined;
         },
-        listScanHistory: async (_userId, siteId, limit = 12) => {
-            const site = store.findAnySite(siteId);
+        listStoredReports: async (userId, siteId, limit = 24) => {
+            const site = store.getSiteForUser(userId, siteId);
+            return reportSummaries(site?.reports ?? [], limit);
+        },
+        getStoredReport: async (userId, siteId, reportId) => {
+            if (!isReportId(reportId)) return undefined;
+            return store.getSiteForUser(userId, siteId)?.reports?.find((report) => report.id === reportId);
+        },
+        listScanHistory: async (userId, siteId, limit = 12) => {
+            const site = store.getSiteForUser(userId, siteId);
             return (site?.history ?? []).slice(-limit);
         },
         listDueSites: async (nowIso, limit) =>

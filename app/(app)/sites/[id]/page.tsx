@@ -4,6 +4,7 @@ import { Shell } from '@/components/Shell';
 import { ScoreRing } from '@/components/ScoreRing';
 import { CategoryBars } from '@/components/CategoryBars';
 import { FindingsList } from '@/components/FindingsList';
+import { ReportTimeline } from '@/components/ReportHistory';
 import { formatDate } from '@/lib/demo';
 import { getRepo } from '@/lib/repo-provider';
 import { requireUser } from '@/lib/session';
@@ -37,7 +38,7 @@ export default async function SitePage({
     if (!site) notFound();
 
     const scan = await repo.getLatestScan(user.id, id);
-    const history = await repo.listScanHistory(user.id, id);
+    const [history, reports] = await Promise.all([repo.listScanHistory(user.id, id), repo.listStoredReports(user.id, id)]);
     const verified = site.status === 'verified';
     const capRule = scan?.cappedBy ? RULES_BY_CODE[scan.cappedBy] : undefined;
 
@@ -208,6 +209,10 @@ export default async function SitePage({
                         <p className="small muted">مفيش فحوصات محفوظة لسه.</p>
                     )}
                 </div>
+            </div>
+
+            <div style={{ marginTop: '1rem' }}>
+                <ReportTimeline siteId={site.id} reports={reports} />
             </div>
 
             <div className="card" style={{ marginTop: '1rem' }}>

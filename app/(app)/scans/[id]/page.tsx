@@ -4,6 +4,8 @@ import { Shell } from '@/components/Shell';
 import { ScoreRing } from '@/components/ScoreRing';
 import { CategoryBars } from '@/components/CategoryBars';
 import { FindingsList } from '@/components/FindingsList';
+import { ReportComparisonCard, ReportTimeline, formatReportTime } from '@/components/ReportHistory';
+import { compareReports, isReportId } from '@/lib/report-history';
 import { PrintButton } from '@/components/PrintButton';
 import { BrandLockup } from '@/components/Brand';
 import { formatDate, severityCounts } from '@/lib/demo';
@@ -114,13 +116,16 @@ function PrintHeader({ hostname, scan }: { hostname: string; scan: ScanResult })
                 <span className="tiny muted">haris.app</span>
             </div>
             <p className="small muted" style={{ marginTop: 6 }}>
-                تقرير فحص <span className="hostname">{hostname}</span> · {formatDate(scan.finishedAt)}
+                تقرير فحص <span className="hostname">{hostname}</span> · {formatReportTime(scan.finishedAt)}
             </p>
         </div>
     );
 }
 
-export default async function ScanReportPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function ScanReportPage({ params, searchParams }: {
+    params: Promise<{ id: string }>;
+    searchParams: Promise<{ report?: string | string[] }>;
+}) {
     const { id } = await params;
 
     // تقارير تجريبية عامة للعرض قبل تسجيل الدخول (بيانات وهمية، مش مواقع مستخدمين).
@@ -155,7 +160,18 @@ export default async function ScanReportPage({ params }: { params: Promise<{ id:
     const site = await repo.getSite(user.id, id);
     if (!site) notFound();
 
-    const scan = await repo.getLatestScan(user.id, id);
+    const { report: requestedReport } = await searchParams;
+    if (requestedReport !== undefined && (typeof requestedReport !== 'string' || !isReportId(requestedReport))) notFound();
+    const reports = await repo.listStoredReports(user.id, id);
+    const selectedId = requestedReport ?? reports[0]?.id;
+    const selected = selectedId ? await repo.getStoredReport(user.id, id, selectedId) : undefined;
+    if (selectedId && !selected) notFound();
+    const scan = selected?.result ?? await repo.getLatestScan(user.id, id);
+    const selectedIndex = reports.findIndex((report) => report.id === selected?.id);
+    const previous = selectedIndex >= 0 && reports[selectedIndex + 1]
+        ? await repo.getStoredReport(user.id, id, reports[selectedIndex + 1].id)
+        : undefined;
+    const comparison = previous && scan ? compareReports(previous.result, scan) : undefined;
 
     if (!scan) {
         return (
@@ -202,7 +218,7 @@ export default async function ScanReportPage({ params }: { params: Promise<{ id:
                     تقرير <span className="hostname">{site.hostname}</span>
                 </>
             }
-            subtitle={`فحص ${formatDate(scan.finishedAt)} · ${new Intl.NumberFormat('ar-EG').format(scan.requestCount)} طلبات · ${new Intl.NumberFormat('ar-EG').format(Math.round(scan.durationMs / 1000))} ثانية`}
+            subtitle={`فحص ${formatReportTime(scan.finishedAt)} · ${new Intl.NumberFormat('ar-EG').format(scan.requestCount)} طلبات · ${new Intl.NumberFormat('ar-EG').format(Math.round(scan.durationMs / 1000))} ثانية`}
             user={user}
             action={
                 <div className="row" style={{ gap: 8 }}>
@@ -215,6 +231,12 @@ export default async function ScanReportPage({ params }: { params: Promise<{ id:
         >
             <PrintHeader hostname={site.hostname} scan={scan} />
             <ScoreCard scan={scan} />
+            <ReportTimeline siteId={site.id} reports={reports} selectedId={selected?.id} />
+            {comparison && previous ? <ReportComparisonCard comparison={comparison} previousAt={previous.result.finishedAt} /> : (
+                <p className="small muted no-print" style={{ marginBottom: '1rem' }}>
+                    مفيش تقرير أقدم متاح في السجل للمقارنة. المقارنة بتظهر لما يبقى عندك تقريرين محفوظين.
+                </p>
+            )}
             <CategoriesCard scan={scan} />
             <FindingsCard scan={scan} />
         </Shell>
