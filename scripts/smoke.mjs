@@ -136,6 +136,17 @@ try {
     assert.equal(after.status, 200);
     assert.equal((await after.json()).sites.length, 1);
 
+    // The real site route exposes an empty, owner-only saved-report timeline
+    // before any verified scan; this smoke run never calls the scanner.
+    const sitePage = await request(`/sites/${registered.site.id}`, { headers: cookieHeader });
+    assert.equal(sitePage.status, 200);
+    assert.match(await sitePage.text(), /aria-label="سجل التقارير المحفوظة"/);
+    const noReport = await request(`/scans/${registered.site.id}`, { headers: cookieHeader });
+    assert.equal(noReport.status, 200);
+    assert.match(await noReport.text(), /مفيش فحص لسه/);
+    const invalidReport = await request(`/scans/${registered.site.id}?report=invalid-report-id`, { headers: cookieHeader });
+    assert.doesNotMatch(await invalidReport.text(), /aria-label="سجل التقارير المحفوظة"/);
+
     // Existing admin boundary protects the aggregate panel; an owner must not see it.
     const ownerAdmin = await request('/admin', { headers: cookieHeader });
     assert.doesNotMatch(await ownerAdmin.text(), /aria-label="تفعيل الحسابات الجديدة"/);
@@ -148,6 +159,8 @@ try {
     const adminCookie = adminLogin.headers.get('set-cookie')?.split(';')[0];
     assert.match(adminCookie ?? '', /^haris_session=/);
     await adminLogin.arrayBuffer();
+    const unrelatedSite = await request(`/sites/${registered.site.id}`, { headers: { cookie: adminCookie } });
+    assert.doesNotMatch(await unrelatedSite.text(), /aria-label="سجل التقارير المحفوظة"/);
     const adminPage = await request('/admin', { headers: { cookie: adminCookie } });
     assert.equal(adminPage.status, 200);
     const panel = (await adminPage.text()).match(/<section[^>]*aria-label="تفعيل الحسابات الجديدة"[^>]*>[\s\S]*?<\/section>/)?.[0];
