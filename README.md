@@ -144,3 +144,7 @@ curl -X POST -H "Authorization: Bearer $CRON_SECRET" https://<app>/api/v1/cron/s
 ## الترخيص
 
 [MIT](LICENSE)
+
+## Responsible review
+
+Start with [SECURITY.md](SECURITY.md) and [CONTRIBUTING.md](CONTRIBUTING.md), then run the existing typecheck, tests and build. Use only local fixtures or websites you own or are authorized to assess. A surface-level finding is not a penetration-test result. Check [Actions](https://github.com/moatazsmohamed/haris/actions) for actual workflow evidence.
