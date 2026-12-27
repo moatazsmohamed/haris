@@ -4,6 +4,7 @@ import type { ApiSite, ApiKey, AppNotification, BlockedDomain, BlockedSource, Em
 import type { Category, CheckStatus, Grade, ScanResult, ScanStatus, Severity } from './scanner/types';
 import type { VerifyMethod } from './verify';
 import { PLANS, type Plan, type PlanCode } from './plans';
+import { activationFromMemory, type ActivationMetrics, type ActivationWindow } from './activation';
 
 /**
  * مستودع واحد بواجهة واحدة، وله تنفيذين: ذاكرة (للتطوير) وPostgres (للإنتاج والاختبارات).
@@ -40,6 +41,7 @@ export type Repo = {
     listUsers(limit?: number): Promise<User[]>;
     setUserRole(userId: string, role: User['role']): Promise<void>;
     countStats(): Promise<AdminStats>;
+    activationMetrics(window: ActivationWindow): Promise<ActivationMetrics>;
     listBlocklist(): Promise<BlockedDomain[]>;
     addBlockedDomain(domain: string, reason: string, source: BlockedSource): Promise<void>;
     removeBlockedDomain(domain: string): Promise<void>;
@@ -536,6 +538,49 @@ export function createPostgresRepo(db: DbClient): Repo {
             return { users: row.users, sites: row.sites, scans: row.scans, failedScans: row.failed_scans };
         },
 
+        async activationMetrics({ since, asOf, excludeEmails = [] }) {
+            // Aggregate from existing operational records. No event collection or
+            // per-user data is returned to the admin activation panel.
+            const { rows } = await db.query<ActivationMetrics>(
+                `with cohort as (
+                    select u.id, u.email_verified_at
+                    from users u
+                    where u.deleted_at is null and u.role = 'owner'
+                      and u.created_at >= $1::timestamptz and u.created_at <= $2::timestamptz
+                      and not (lower(u.email) = any($3::text[]))
+                ), progress as (
+                    select c.id,
+                           c.email_verified_at <= $2::timestamptz as email_verified,
+                           exists (
+                               select 1 from sites s where s.user_id = c.id
+                                 and s.deleted_at is null and s.status <> 'archived'
+                                 and s.created_at <= $2::timestamptz
+                           ) as site_added,
+                           exists (
+                               select 1 from sites s where s.user_id = c.id
+                                 and s.deleted_at is null and s.status = 'verified'
+                                 and s.created_at <= $2::timestamptz and s.verified_at <= $2::timestamptz
+                           ) as site_verified,
+                           exists (
+                               select 1 from sites s join scans sc on sc.site_id = s.id
+                               where s.user_id = c.id and s.deleted_at is null and s.status = 'verified'
+                                 and s.created_at <= $2::timestamptz and s.verified_at <= $2::timestamptz
+                                 and sc.status in ('succeeded', 'partial') and sc.score is not null
+                                 and sc.grade is not null and sc.finished_at <= $2::timestamptz
+                           ) as scored_report
+                    from cohort c
+                )
+                select count(*)::int as "signups",
+                       count(*) filter (where email_verified)::int as "emailVerified",
+                       count(*) filter (where site_added)::int as "siteAdded",
+                       count(*) filter (where site_verified)::int as "siteVerified",
+                       count(*) filter (where scored_report)::int as "scoredReport"
+                from progress`,
+                [since, asOf, excludeEmails.map((email) => email.toLowerCase())],
+            );
+            return rows[0];
+        },
+
         async listBlocklist() {
             const { rows } = await db.query<{
                 domain: string;
@@ -795,6 +840,7 @@ export function createMemoryRepo(store: {
                 failedScans: 0,
             };
         },
+        activationMetrics: async (window) => activationFromMemory(store.listUsers(), store.listAllSites(), window),
         listBlocklist: async () => store.listBlocklist(),
         addBlockedDomain: async (domain, reason, source) => void store.addBlockedDomain(domain, reason, source),
         removeBlockedDomain: async (domain) => store.removeBlockedDomain(domain),

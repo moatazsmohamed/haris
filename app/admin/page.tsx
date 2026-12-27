@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { Shell } from '@/components/Shell';
 import { formatDate } from '@/lib/demo';
 import { getRepo } from '@/lib/repo-provider';
+import { activationPercent, activationWindow } from '@/lib/activation';
 import { isAdmin, requireUser } from '@/lib/session';
 import {
     IconAlert,
@@ -28,11 +29,14 @@ export default async function AdminPage() {
     if (!isAdmin(user)) notFound();
 
     const repo = await getRepo();
-    const [stats, users, blocklist, recent] = await Promise.all([
+    const window = activationWindow();
+    const excludeEmails = (process.env.HARIS_ADMIN_EMAILS ?? '').split(',').map((email) => email.trim()).filter(Boolean);
+    const [stats, users, blocklist, recent, activation] = await Promise.all([
         repo.countStats(),
         repo.listUsers(20),
         repo.listBlocklist(),
         repo.listRecentScans(8),
+        repo.activationMetrics({ ...window, excludeEmails }),
     ]);
 
     return (
@@ -86,6 +90,43 @@ export default async function AdminPage() {
                     </div>
                 </div>
             </div>
+
+            <section className="card" aria-label="تفعيل الحسابات الجديدة" style={{ marginBottom: '1rem' }}>
+                <h2 className="h3">رحلة التفعيل خلال آخر ٣٠ يوم</h2>
+                <p className="small muted" style={{ marginBottom: 16 }}>
+                    الحسابات الجديدة غير الإدارية حسب السجلات الحالية، وكل حساب بيتحسب مرة واحدة في كل مرحلة.
+                    دي أرقام مجمعة من العمليات اللي التطبيق محتاجها أصلًا، من غير تتبع زيارات أو كوكيز تحليلية.
+                </p>
+                {activation.signups === 0 ? (
+                    <p className="small muted">لسه مفيش حسابات جديدة في الفترة دي.</p>
+                ) : (
+                    <div className="stack" style={{ gap: 14 }}>
+                        {[
+                            { label: 'حساب جديد', count: activation.signups },
+                            { label: 'أضاف موقع', count: activation.siteAdded },
+                            { label: 'أثبت ملكية موقع', count: activation.siteVerified },
+                            { label: 'له تقرير بدرجة محفوظة لموقع متحقق', count: activation.scoredReport },
+                        ].map(({ label, count }) => {
+                            const percent = activationPercent(count, activation.signups) ?? 0;
+                            return (
+                                <div key={label}>
+                                    <div className="row-between small">
+                                        <span>{label}</span>
+                                        <span className="num">{count} / {activation.signups} · {percent}%</span>
+                                    </div>
+                                    <div className="bar" aria-hidden="true">
+                                        <span style={{ width: `${percent}%`, background: 'var(--teal)' }} />
+                                    </div>
+                                </div>
+                            );
+                        })}
+                    </div>
+                )}
+                <p className="tiny muted" style={{ marginTop: 14 }}>
+                    تحقق الإيميل (مؤشر منفصل): {activation.emailVerified} / {activation.signups}.
+                    التقرير المحفوظ مش دليل إن صاحبه فتحه أو استفاد منه. الأرقام بتتغير مع الحذف وحالة الموقع.
+                </p>
+            </section>
 
             <div className="grid grid-2" style={{ alignItems: 'start' }}>
                 <div className="card">
