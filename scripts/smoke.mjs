@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -136,6 +137,33 @@ try {
     assert.equal(after.status, 200);
     assert.equal((await after.json()).sites.length, 1);
 
+    // Resume is read-only, starts at verification, and never serializes the
+    // original proof/hash. The explicit rotation endpoint is tested only on
+    // this isolated, synthetic pending site; no verification network call.
+    assert.match(registered.verification.token, /^haris-verify=/);
+    const proofHash = createHash('sha256').update(registered.verification.token).digest('hex');
+    const resume = await request(`/sites/new?site=${registered.site.id}`, { headers: cookieHeader });
+    assert.equal(resume.status, 200);
+    const resumeHtml = await resume.text();
+    assert.match(resumeHtml, /aria-label="استكمال إثبات الملكية"/);
+    assert.match(resumeHtml, /aria-current="step"/);
+    assert.match(resumeHtml, /لو نشرت القيمة قبل كده/);
+    assert.match(resumeHtml, /طلب توكن جديد/);
+    assert.ok(!resumeHtml.includes(registered.verification.token), 'resume must not serialize original proof');
+    assert.ok(!resumeHtml.includes(proofHash), 'resume must not serialize stored hash');
+    const badResume = await request('/sites/new?site=not-a-real-site', { headers: cookieHeader });
+    assert.match(await badResume.text(), /الموقع مش موجود أو مش متاح لحسابك/);
+    const rotated = await post(`/api/v1/sites/${registered.site.id}/verification-token`, {}, cookie);
+    assert.equal(rotated.status, 200);
+    const newProof = (await rotated.json()).verification.token;
+    assert.match(newProof, /^haris-verify=/);
+    assert.notEqual(newProof, registered.verification.token);
+    const afterRotation = await request(`/sites/new?site=${registered.site.id}`, { headers: cookieHeader });
+    const afterRotationHtml = await afterRotation.text();
+    assert.match(afterRotationHtml, /aria-label="استكمال إثبات الملكية"/);
+    assert.ok(!afterRotationHtml.includes(newProof));
+    assert.ok(!afterRotationHtml.includes(createHash('sha256').update(newProof).digest('hex')));
+
     // The real site route exposes an empty, owner-only saved-report timeline
     // before any verified scan; this smoke run never calls the scanner.
     const sitePage = await request(`/sites/${registered.site.id}`, { headers: cookieHeader });
@@ -161,6 +189,11 @@ try {
     await adminLogin.arrayBuffer();
     const unrelatedSite = await request(`/sites/${registered.site.id}`, { headers: { cookie: adminCookie } });
     assert.doesNotMatch(await unrelatedSite.text(), /aria-label="سجل التقارير المحفوظة"/);
+    const unrelatedResume = await request(`/sites/new?site=${registered.site.id}`, { headers: { cookie: adminCookie } });
+    const unrelatedResumeHtml = await unrelatedResume.text();
+    assert.match(unrelatedResumeHtml, /الموقع مش موجود أو مش متاح لحسابك/);
+    assert.doesNotMatch(unrelatedResumeHtml, /aria-label="استكمال إثبات الملكية"/);
+    assert.ok(!unrelatedResumeHtml.includes(newProof));
     const adminPage = await request('/admin', { headers: { cookie: adminCookie } });
     assert.equal(adminPage.status, 200);
     const panel = (await adminPage.text()).match(/<section[^>]*aria-label="تفعيل الحسابات الجديدة"[^>]*>[\s\S]*?<\/section>/)?.[0];
@@ -181,7 +214,7 @@ try {
     assert.equal(loggedOut.status, 401);
     await loggedOut.arrayBuffer();
 
-    console.log('Local smoke workflow passed (signup, login, site registration, admin-only aggregate, logout).');
+    console.log('Local smoke workflow passed (signup, login, site registration, read-only ownership resume, explicit token renewal, admin-only aggregate, logout).');
     console.log(JSON.stringify({ environment: 'local production build; sequential, warm HTTP requests', timings }, null, 2));
 } catch (error) {
     if (logs) console.error(logs);

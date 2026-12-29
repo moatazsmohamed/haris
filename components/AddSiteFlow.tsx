@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { checkHost } from '@/lib/validate';
 import type { PublicSite } from '@/lib/dto';
+import { getVerificationInstruction, verificationStage, verificationFailure, type VerificationMethod } from '@/lib/onboarding';
 import {
     IconAlert,
     IconCheck,
@@ -17,18 +18,25 @@ import {
 } from './icons';
 import { Shell } from './Shell';
 
-type Method = 'dns_txt' | 'html_file' | 'meta_tag';
+type Method = VerificationMethod;
 type Stage = 'url' | 'verify' | 'done';
+type SiteSummary = Pick<PublicSite, 'id' | 'hostname' | 'status'>;
 
 type ApiResponse<T> = { ok: boolean; status: number; data: T | null };
 
 async function call<T>(path: string, init?: RequestInit): Promise<ApiResponse<T>> {
-    const response = await fetch(path, {
-        ...init,
-        headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
-    });
-    const data = (await response.json().catch(() => null)) as T | null;
-    return { ok: response.ok, status: response.status, data };
+    try {
+        const response = await fetch(path, {
+            ...init,
+            cache: 'no-store',
+            headers: { 'content-type': 'application/json', ...(init?.headers ?? {}) },
+        });
+        const data = (await response.json().catch(() => null)) as T | null;
+        return { ok: response.ok, status: response.status, data };
+    } catch {
+        // Network failure is not proof that a server-side change did not happen.
+        return { ok: false, status: 0, data: null };
+    }
 }
 
 function errorText(data: unknown): string | null {
@@ -41,15 +49,15 @@ function errorText(data: unknown): string | null {
 
 const METHODS: { id: Method; label: string; icon: typeof IconGlobe }[] = [
     { id: 'dns_txt', label: 'سجل TXT', icon: IconGlobe },
-    { id: 'html_file', label: 'ملف HTML', icon: IconFileText },
+    { id: 'html_file', label: 'ملف نصي', icon: IconFileText },
     { id: 'meta_tag', label: 'وسم meta', icon: IconKey },
 ];
 
 function CopyField({ value }: { value: string }) {
-    const [copied, setCopied] = useState(false);
+    const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
     return (
         <div className="stack" style={{ gap: 6 }}>
-            <pre className="code">{value}</pre>
+            <pre className="code" dir="ltr" style={{ overflowWrap: 'anywhere', whiteSpace: 'pre-wrap' }}>{value}</pre>
             <button
                 type="button"
                 className="btn btn-quiet btn-sm"
@@ -57,16 +65,18 @@ function CopyField({ value }: { value: string }) {
                 onClick={async () => {
                     try {
                         await navigator.clipboard.writeText(value);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 1600);
+                        setCopyStatus('copied');
                     } catch {
-                        setCopied(false);
+                        setCopyStatus('failed');
                     }
                 }}
             >
-                {copied ? <IconCheck size={16} /> : <IconCopy size={16} />}
-                {copied ? 'اتنسخ' : 'انسخ'}
+                {copyStatus === 'copied' ? <IconCheck size={16} /> : <IconCopy size={16} />}
+                انسخ القيمة
             </button>
+            <span className="tiny muted" role="status" aria-live="polite">
+                {copyStatus === 'copied' ? 'اتنسخت القيمة.' : copyStatus === 'failed' ? 'النسخ التلقائي متاحش؛ ظلّل القيمة وانسخها يدويًا.' : ''}
+            </span>
         </div>
     );
 }
@@ -82,7 +92,7 @@ function Stepper({ stage }: { stage: Stage }) {
                 const state = number < step ? 'done' : number === step ? 'current' : 'upcoming';
                 return (
                     <span key={label} style={{ display: 'contents' }}>
-                        <span className="stepper-item" data-state={state}>
+                        <span className="stepper-item" data-state={state} aria-current={state === 'current' ? 'step' : undefined}>
                             <span className="dot">{state === 'done' ? <IconCheck size={12} /> : number}</span>
                             {label}
                         </span>
@@ -100,64 +110,49 @@ function Stepper({ stage }: { stage: Stage }) {
     );
 }
 
-export function AddSiteFlow({ user }: { user: { email: string } }) {
+export function AddSiteFlow({
+    user, initialSite = null, initialError = null, initialExpired = false,
+}: {
+    user: { email: string };
+    initialSite?: SiteSummary | null;
+    initialError?: string | null;
+    initialExpired?: boolean;
+}) {
     const router = useRouter();
-    const [stage, setStage] = useState<Stage>('url');
-    const [input, setInput] = useState('');
-    const [host, setHost] = useState('');
-    const [site, setSite] = useState<PublicSite | null>(null);
-    const [token, setToken] = useState('');
+    const [stage, setStage] = useState<Stage>(verificationStage(initialSite?.status));
+    const [input, setInput] = useState(initialSite?.hostname ?? '');
+    const [site, setSite] = useState<SiteSummary | null>(initialSite);
+    const [token, setToken] = useState<string | null>(null);
     const [method, setMethod] = useState<Method>('dns_txt');
-    const [busy, setBusy] = useState<null | 'create' | 'verify' | 'scan'>(null);
-    const [error, setError] = useState<string | null>(null);
+    const [expired, setExpired] = useState(initialExpired);
+    const [rotationPrompt, setRotationPrompt] = useState(false);
+    const [busy, setBusy] = useState<null | 'create' | 'verify' | 'rotate' | 'scan'>(null);
+    const [error, setError] = useState<string | null>(initialError);
     const [verifyMessage, setVerifyMessage] = useState<string | null>(null);
-    const bootstrapped = useRef(false);
 
+    const host = site?.hostname ?? '';
     const api = async <T,>(path: string, init?: RequestInit): Promise<ApiResponse<T>> => {
         const result = await call<T>(path, init);
         if (result.status === 401) router.push('/login');
         return result;
     };
 
-    // لو جاي من صفحة موقع موجود (?site=id): نجيب التوكن من جديد ونكمل التحقق.
-    useEffect(() => {
-        if (bootstrapped.current) return;
-        bootstrapped.current = true;
-        const siteId = new URLSearchParams(window.location.search).get('site');
-        if (!siteId) return;
-
-        (async () => {
-            setBusy('create');
-            const list = await api<{ sites: PublicSite[] }>('/api/v1/sites');
-            const existing = list.data?.sites.find((item) => item.id === siteId);
-            if (!existing) {
-                setBusy(null);
-                return;
-            }
-            setHost(existing.hostname);
-            setSite(existing);
-            if (existing.status === 'verified') {
-                setStage('done');
-                setBusy(null);
-                return;
-            }
-            const regen = await api<{ verification: { token: string } }>(
-                `/api/v1/sites/${existing.id}/verification-token`,
-                { method: 'POST' },
-            );
-            if (regen.ok && regen.data) {
-                setToken(regen.data.verification.token);
-                setStage('verify');
-            } else {
-                setError(errorText(regen.data) ?? 'مقدرناش نجيب توكن تحقق جديد. جرب تاني.');
-            }
-            setBusy(null);
-        })();
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, []);
+    // A pending site can be resumed with the proof already published by its owner.
+    // Never regenerate the one-time token on page load or duplicate registration.
+    const applySiteSummary = (nextSite: SiteSummary, newToken: string | null = null) => {
+        setSite(nextSite);
+        setInput(nextSite.hostname);
+        setToken(newToken);
+        setExpired(false);
+        setRotationPrompt(false);
+        setVerifyMessage(null);
+        setError(null);
+        setStage(verificationStage(nextSite.status));
+    };
 
     const submitUrl = async (event: React.FormEvent) => {
         event.preventDefault();
+        if (busy !== null) return;
         const check = checkHost(input);
         if (!check.ok) {
             setError(check.message);
@@ -166,100 +161,105 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
 
         setError(null);
         setBusy('create');
-        const response = await api<{ site: PublicSite; verification: { token: string } }>('/api/v1/sites', {
-            method: 'POST',
-            body: JSON.stringify({ hostname: check.host }),
-        });
-
-        if (response.status === 409) {
-            const list = await api<{ sites: PublicSite[] }>('/api/v1/sites');
-            const existing = list.data?.sites.find((item) => item.hostname === check.host);
-            if (existing?.status === 'verified') {
-                setHost(check.host);
-                setSite(existing);
-                setStage('done');
-                setBusy(null);
-                return;
-            }
-            if (existing) {
-                const regen = await api<{ verification: { token: string } }>(
-                    `/api/v1/sites/${existing.id}/verification-token`,
-                    { method: 'POST' },
-                );
-                if (regen.ok && regen.data) {
-                    setHost(check.host);
-                    setSite(existing);
-                    setToken(regen.data.verification.token);
-                    setStage('verify');
-                    setBusy(null);
+        try {
+            const response = await api<{ site: PublicSite; verification: { token: string } }>('/api/v1/sites', {
+                method: 'POST',
+                body: JSON.stringify({ hostname: check.host }),
+            });
+            if (response.status === 409) {
+                const list = await api<{ sites: PublicSite[] }>('/api/v1/sites');
+                const existing = list.data?.sites.find((item) => item.hostname === check.host);
+                if (existing) {
+                    applySiteSummary(existing);
                     return;
                 }
+                setError('الموقع ده مضاف عندك قبل كده. افتحه من لوحة التحكم وكمل التحقق.');
+                return;
             }
-            setError('الموقع ده مضاف عندك قبل كده، ومقدرناش نجدد توكن التحقق. جرب تاني.');
+            if (!response.ok || !response.data) {
+                setError(response.status === 0
+                    ? 'الاتصال انقطع. حاول تاني؛ لو الموقع اتسجل هنكمّل من نفس الموقع.'
+                    : errorText(response.data) ?? 'حصلت مشكلة، جرب تاني.');
+                return;
+            }
+            applySiteSummary(response.data.site, response.data.verification.token);
+        } finally {
             setBusy(null);
-            return;
         }
-
-        if (!response.ok || !response.data) {
-            setError(errorText(response.data) ?? 'حصلت مشكلة، جرب تاني.');
-            setBusy(null);
-            return;
-        }
-
-        setHost(check.host);
-        setSite(response.data.site);
-        setToken(response.data.verification.token);
-        setStage('verify');
-        setBusy(null);
     };
 
     const verify = async () => {
-        if (!site) return;
+        if (!site || busy !== null || expired) return;
         setBusy('verify');
         setVerifyMessage(null);
-        const response = await api<{ site: PublicSite }>(`/api/v1/sites/${site.id}/verify`, {
-            method: 'POST',
-            body: JSON.stringify({ method }),
-        });
-        setBusy(null);
-        if (!response.ok || !response.data) {
-            setVerifyMessage(errorText(response.data) ?? 'التحقق فشل، جرب تاني.');
-            return;
+        try {
+            const response = await api<{ site: PublicSite }>(`/api/v1/sites/${site.id}/verify`, {
+                method: 'POST',
+                body: JSON.stringify({ method }),
+            });
+            if (!response.ok || !response.data) {
+                const failure = verificationFailure(response.status, response.data);
+                setExpired(failure.expired);
+                setVerifyMessage(failure.message);
+                return;
+            }
+            applySiteSummary(response.data.site);
+        } finally {
+            setBusy(null);
         }
-        setSite(response.data.site);
-        setStage('done');
+    };
+
+    const regenerate = async () => {
+        if (!site || busy !== null || !rotationPrompt) return;
+        setBusy('rotate');
+        setRotationPrompt(false);
+        setVerifyMessage(null);
+        try {
+            const response = await api<{ verification: { token: string } }>(
+                `/api/v1/sites/${site.id}/verification-token`,
+                { method: 'POST' },
+            );
+            if (response.status === 409) {
+                const list = await api<{ sites: PublicSite[] }>('/api/v1/sites');
+                const current = list.data?.sites.find((item) => item.id === site.id);
+                if (current?.status === 'verified') {
+                    applySiteSummary(current);
+                    return;
+                }
+            }
+            if (!response.ok || !response.data) {
+                setVerifyMessage(response.status === 0
+                    ? 'الاتصال انقطع أثناء طلب القيمة الجديدة. ممكن الطلب يكون وصل؛ راجع التحقق من الموجود قبل تكرار الطلب.'
+                    : errorText(response.data) ?? 'مقدرناش نطلب قيمة تحقق جديدة. جرب تاني.');
+                return;
+            }
+            setToken(response.data.verification.token);
+            setExpired(false);
+            setVerifyMessage('اتعملت قيمة جديدة. بدّل القيمة القديمة المنشورة على موقعك قبل التحقق.');
+        } finally {
+            setBusy(null);
+        }
     };
 
     const startScan = async () => {
-        if (!site) return;
+        if (!site || busy !== null || site.status !== 'verified') return;
         setBusy('scan');
         setError(null);
-        const response = await api(`/api/v1/sites/${site.id}/scan`, { method: 'POST' });
-        if (!response.ok) {
+        try {
+            const response = await api(`/api/v1/sites/${site.id}/scan`, { method: 'POST' });
+            if (!response.ok) {
+                setError(response.status === 0
+                    ? 'الاتصال انقطع. افتح صفحة الموقع للتأكد من حالة الفحص قبل المحاولة تاني.'
+                    : errorText(response.data) ?? 'الفحص ماقدرش يكمل. جرب تاني.');
+                return;
+            }
+            router.push(`/scans/${site.id}`);
+        } finally {
             setBusy(null);
-            setError(errorText(response.data) ?? 'الفحص ماقدرش يكمل. جرب تاني.');
-            return;
         }
-        router.push(`/scans/${site.id}`);
     };
 
-    const instructions: Record<Method, { label: string; value: string; hint: string }> = {
-        dns_txt: {
-            label: `سجل TXT على _haris.${host || 'example.com'}`,
-            value: token,
-            hint: 'من لوحة الـDNS عند مزوّد النطاق. الانتشار بياخد من دقايق لساعات.',
-        },
-        html_file: {
-            label: `ملف على https://${host || 'example.com'}/.well-known/haris-verify.txt`,
-            value: token,
-            hint: 'أنشئ الملف بالمحتوى ده بالظبط، من غير أي سطور زيادة.',
-        },
-        meta_tag: {
-            label: 'وسم في رأس الصفحة الرئيسية',
-            value: `<meta name="haris-verify" content="${token.replace('haris-verify=', '')}">`,
-            hint: 'بيتحط جوه وسم head في الصفحة الرئيسية.',
-        },
-    };
+    const instruction = getVerificationInstruction(host, method, token);
 
     return (
         <Shell
@@ -275,13 +275,16 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
             <Stepper stage={stage} />
 
             {stage === 'url' ? (
-                <form className="card" onSubmit={submitUrl} style={{ maxWidth: 640 }}>
+                <form className="card" onSubmit={submitUrl} aria-busy={busy === 'create'} style={{ maxWidth: 640 }}>
                     <label className="field">
                         <span className="label">رابط الموقع</span>
                         <input
                             className="input"
                             dir="ltr"
                             placeholder="example.com"
+                            inputMode="url"
+                            autoComplete="url"
+                            spellCheck={false}
                             value={input}
                             onChange={(event) => setInput(event.target.value)}
                             aria-invalid={Boolean(error)}
@@ -296,6 +299,7 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
                     {error ? (
                         <p
                             id="url-error"
+                            role="alert"
                             className="callout callout-warn"
                             style={{ marginTop: 12, display: 'flex', gap: 8 }}
                         >
@@ -322,7 +326,7 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
 
             {stage === 'verify' ? (
                 <div className="stack">
-                    <div className="card">
+                    <section className="card" aria-label="استكمال إثبات الملكية" aria-busy={busy === 'verify' || busy === 'rotate'}>
                         <div className="row-between" style={{ marginBottom: 14 }}>
                             <div>
                                 <p className="tiny muted">الموقع</p>
@@ -345,7 +349,11 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
                                         type="button"
                                         className="method-card"
                                         aria-pressed={method === item.id}
-                                        onClick={() => setMethod(item.id)}
+                                        onClick={() => {
+                                            setMethod(item.id);
+                                            setVerifyMessage(null);
+                                        }}
+                                        disabled={busy !== null}
                                     >
                                         <Icon size={17} />
                                         {item.label}
@@ -355,16 +363,31 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
                         </div>
 
                         <div style={{ marginTop: 16 }}>
-                            <p className="small" style={{ fontWeight: 600 }}>
-                                {instructions[method].label}
+                            <h2 className="h3">{instruction.label}</h2>
+                            <p className="tiny muted" style={{ marginTop: 6 }}>المكان المطلوب:</p>
+                            <p className="small" style={{ marginBottom: 8, overflowWrap: 'anywhere' }}>
+                                <bdi dir="ltr">{instruction.location}</bdi>
                             </p>
-                            <p className="tiny muted" style={{ marginBottom: 8 }}>
-                                {instructions[method].hint}
-                            </p>
-                            <CopyField value={instructions[method].value} />
-                            <p className="tiny muted" style={{ marginTop: 8 }}>
-                                التوكن صالح ٧ أيام. لو ضاع، رجّع من لوحة التحكم وهنجيب واحد جديد.
-                            </p>
+                            <ol className="steps" style={{ marginBottom: 12 }}>
+                                {instruction.steps.map((step) => <li key={step}>{step}</li>)}
+                            </ol>
+                            {instruction.value ? (
+                                <CopyField key={instruction.value} value={instruction.value} />
+                            ) : (
+                                <p className="callout small">
+                                    لو نشرت القيمة قبل كده، اختار نفس طريقة الإثبات واضغط تحقق. القيمة الأصلية ما بتتخزنش كنص
+                                    عندنا، والرجوع للصفحة مش بيغيّرها. لو ضاعت أو انتهت صلاحيتها اطلب قيمة جديدة.
+                                </p>
+                            )}
+                            {expired ? (
+                                <p className="callout callout-warn small" role="status" style={{ marginTop: 8 }}>
+                                    انتهت صلاحية قيمة الإثبات. اطلب واحدة جديدة وانشرها مكان القديمة.
+                                </p>
+                            ) : (
+                                <p className="tiny muted" style={{ marginTop: 8 }}>
+                                    قيمة الإثبات صالحة لمدة ٧ أيام من إصدارها، ومش بتتجدد تلقائيًا.
+                                </p>
+                            )}
                         </div>
 
                         {verifyMessage ? (
@@ -383,7 +406,7 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
                                 type="button"
                                 className="btn btn-primary"
                                 onClick={verify}
-                                disabled={busy !== null}
+                                disabled={busy !== null || expired}
                             >
                                 {busy === 'verify' ? (
                                     <>
@@ -399,7 +422,12 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
                                 className="btn btn-quiet"
                                 onClick={() => {
                                     setStage('url');
+                                    setSite(null);
+                                    setToken(null);
+                                    setExpired(false);
+                                    setRotationPrompt(false);
                                     setVerifyMessage(null);
+                                    setError(null);
                                 }}
                                 disabled={busy !== null}
                             >
@@ -408,15 +436,36 @@ export function AddSiteFlow({ user }: { user: { email: string } }) {
                         </div>
 
                         <p className="tiny muted" style={{ marginTop: 10 }}>
-                            إحنا بنقرا السجل من موقعك مباشرة كل مرة تدوس تحقق. لو لسه معمول دلوقتي، استنى
-                            دقايق.
+                            التحقق بيقرأ الإثبات من موقعك عند الضغط على الزر، ومش بيشغّل فحص الأمان. لو لسه نشرته، استنى شوية.
                         </p>
-                    </div>
+                        <div className="stack" style={{ marginTop: 14, gap: 8 }}>
+                            {!rotationPrompt ? (
+                                <button type="button" className="btn btn-ghost btn-sm"
+                                    style={{ alignSelf: 'flex-start' }} disabled={busy !== null}
+                                    onClick={() => setRotationPrompt(true)}>
+                                    {busy === 'rotate' ? 'بنجهز قيمة جديدة…' : 'طلب توكن جديد'}
+                                </button>
+                            ) : (
+                                <div className="callout callout-warn" role="group" aria-label="تأكيد تجديد قيمة الإثبات">
+                                    <p className="small" style={{ marginBottom: 8 }}>
+                                        طلب قيمة جديدة هيلغي القيمة القديمة فورًا، ولازم تنشر الجديدة مكانها.
+                                    </p>
+                                    <div className="row" style={{ gap: 8 }}>
+                                        <button type="button" className="btn btn-primary btn-sm" disabled={busy !== null}
+                                            onClick={regenerate}>أكّد طلب قيمة جديدة</button>
+                                        <button type="button" className="btn btn-ghost btn-sm" disabled={busy !== null}
+                                            onClick={() => setRotationPrompt(false)}>إلغاء</button>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                        {site ? <Link className="btn btn-quiet btn-sm" href={`/sites/${site.id}`}>أكمل لاحقًا من صفحة الموقع</Link> : null}
+                    </section>
                 </div>
             ) : null}
 
             {stage === 'done' ? (
-                <div className="card fade-in">
+                <div className="card fade-in" aria-busy={busy === 'scan'}>
                     <div className="row" style={{ gap: 10, color: 'var(--teal-ink)' }}>
                         <IconCheckCircle size={22} />
                         <h2 className="h3" style={{ color: 'inherit' }}>الملكية اتأكدت</h2>
